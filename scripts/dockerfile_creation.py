@@ -4,7 +4,7 @@ import os
 
 from typing import Dict, List, Optional
 
-class DockerfileConfig:
+class DockerfileConfig: 
     def __init__(
         self,
         base_image: str,
@@ -107,17 +107,15 @@ def load_configs_from_excel(file_path: str) -> List[DockerfileConfig]:
 
     return configs
 
-configs = load_configs_from_excel("k8s_accelerator_input.xlsx")
 
-for i, config in enumerate(configs, start=1):
-    app_name = f"app_{i}"
-    dockerfile_content = generate_dockerfile(config)
-
-    folder = f"./output/{app_name}"
-    os.makedirs(folder, exist_ok=True)
-
-    with open(os.path.join(folder, "Dockerfile"), "w") as f:
-        f.write(dockerfile_content)
-
-    print(f"✅ Dockerfile generated for {app_name} at {folder}/Dockerfile")
+def create_dockerfiles_for_all_apps(excel_path: str, output_dir: str) -> None:
+    configs = load_configs_from_excel(excel_path)
+    for i, config in enumerate(configs, start=1):
+        app_name = f"app_{i}"
+        dockerfile_content = generate_dockerfile(config)
+        folder = os.path.join(output_dir, app_name)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "Dockerfile"), "w") as f:
+            f.write(dockerfile_content)
+        print(f"✅ Dockerfile generated for {app_name} at {folder}/Dockerfile")
 
