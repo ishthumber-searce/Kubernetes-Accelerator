@@ -21,19 +21,19 @@ def main():
         app_folder = os.path.join(OUTPUT_DIR, app_name)
         repo_name = f"sample-test-repo-{app_name.split('_')[-1]}"
         tag = "latest"
-        try:
-            image_uri = build_and_push.build_image(
-                folder=app_folder,
-                repo_name=repo_name,
-                aws_account_id=AWS_ACCOUNT_ID,
-                region=REGION,
-                tag=tag,
-                fail_on="CRITICAL"
-            )
-            build_and_push.push_image(image_uri)
-            print(f"✅ Done: {app_name} -> {image_uri}")
-        except Exception as exc:
-            print(f"ERROR building/pushing {app_name}: {exc}")
+        # try:
+        #     image_uri = build_and_push.build_image(
+        #         folder=app_folder,
+        #         repo_name=repo_name,
+        #         aws_account_id=AWS_ACCOUNT_ID,
+        #         region=REGION,
+        #         tag=tag,
+        #         fail_on="CRITICAL"
+        #     )
+        #     build_and_push.push_image(image_uri)
+        #     print(f"✅ Done: {app_name} -> {image_uri}")
+        # except Exception as exc:
+        #     print(f"ERROR building/pushing {app_name}: {exc}")
 
 if __name__ == "__main__":
     main()

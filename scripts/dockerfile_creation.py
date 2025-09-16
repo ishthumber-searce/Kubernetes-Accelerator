@@ -1,121 +1,285 @@
 import pandas as pd
-from typing import Dict, List
 import os
-
+import json
 from typing import Dict, List, Optional
 
-class DockerfileConfig: 
+
+class CopyInstruction:
+    def __init__(self, src: str, dest: str, from_stage: Optional[str] = None):
+        self.src = src
+        self.dest = dest
+        self.from_stage = from_stage
+
+    def to_docker(self) -> str:
+        if self.from_stage:
+            return f"COPY --from={self.from_stage} {self.src} {self.dest}"
+        return f"COPY {self.src} {self.dest}"
+
+
+class AddInstruction:
+    def __init__(self, src: str, dest: str, chown: Optional[str] = None):
+        self.src = src
+        self.dest = dest
+        self.chown = chown
+
+    def to_docker(self) -> str:
+        if self.chown:
+            return f"ADD --chown={self.chown} {self.src} {self.dest}"
+        return f"ADD {self.src} {self.dest}"
+
+
+class DockerfileStage:
     def __init__(
         self,
+        name: Optional[str],
         base_image: str,
-        workdir: str = "/app",
-        copy: Optional[Dict[str, str]] = None,
+        workdir: Optional[str] = None,
+        add: Optional[List[AddInstruction]] = None,
+        copy: Optional[List[CopyInstruction]] = None,
         run_commands: Optional[List[str]] = None,
         env_vars: Optional[Dict[str, str]] = None,
+        args: Optional[Dict[str, str]] = None,
         expose_ports: Optional[List[int]] = None,
         entrypoint: Optional[List[str]] = None,
-        cmd: Optional[List[str]] = None
+        cmd: Optional[List[str]] = None,
+        label_pairs: Optional[Dict[str, str]] = None,
+        maintainer: Optional[str] = None,
+        onbuild_cmd: Optional[str] = None,
+        shell: Optional[List[str]] = None,
+        stopsignal: Optional[str] = None,
+        user: Optional[str] = None,
+        volume_dirs: Optional[List[str]] = None,
+        healthcheck: Optional[str] = None,
     ):
+        self.name = name
         self.base_image = base_image
         self.workdir = workdir
-        self.copy = copy or {}
+        self.add = add or []
+        self.copy = copy or []
         self.run_commands = run_commands or []
         self.env_vars = env_vars or {}
+        self.args = args or {}
         self.expose_ports = expose_ports or []
         self.entrypoint = entrypoint
         self.cmd = cmd
+        self.label_pairs = label_pairs or {}
+        self.maintainer = maintainer
+        self.onbuild_cmd = onbuild_cmd
+        self.shell = shell
+        self.stopsignal = stopsignal
+        self.user = user
+        self.volume_dirs = volume_dirs or []
+        self.healthcheck = healthcheck
 
-def generate_dockerfile(config: DockerfileConfig) -> str:
+
+def generate_dockerfile(stages: List[DockerfileStage]) -> str:
     lines = []
 
-    # Required base + workdir
-    lines.append(f"FROM {config.base_image}")
-    if config.workdir:
-        lines.append(f"WORKDIR {config.workdir}")
+    for stage in stages:
+        # FROM
+        if stage.name:
+            lines.append(f"FROM {stage.base_image} AS {stage.name}")
+        else:
+            lines.append(f"FROM {stage.base_image}")
 
-    # COPY
-    for src, dest in config.copy.items():
-        lines.append(f"COPY {src} {dest}")
+        # MAINTAINER
+        if stage.maintainer:
+            lines.append(f"MAINTAINER {stage.maintainer}")
 
-    # RUN
-    for cmd in config.run_commands:
-        lines.append(f"RUN {cmd}")
+        # LABEL
+        for k, v in stage.label_pairs.items():
+            lines.append(f'LABEL {k}="{v}"')
 
-    # ENV
-    for key, value in config.env_vars.items():
-        lines.append(f"ENV {key}={value}")
+        # ARG
+        for k, v in stage.args.items():
+            lines.append(f"ARG {k}={v}")
 
-    # EXPOSE
-    for port in config.expose_ports:
-        lines.append(f"EXPOSE {port}")
+        # ENV
+        for k, v in stage.env_vars.items():
+            lines.append(f"ENV {k}={v}")
 
-    # ENTRYPOINT & CMD
-    if config.entrypoint:
-        lines.append(f'ENTRYPOINT {config.entrypoint}')
-    if config.cmd:
-        lines.append(f'CMD {config.cmd}')
+        # WORKDIR
+        if stage.workdir:
+            lines.append(f"WORKDIR {stage.workdir}")
 
-    return "\n".join(lines)
+        # ADD
+        for add_inst in stage.add:
+            lines.append(add_inst.to_docker())
 
-def load_configs_from_excel(file_path: str) -> List[DockerfileConfig]:
+        # COPY
+        for copy_inst in stage.copy:
+            lines.append(copy_inst.to_docker())
+
+        # RUN
+        for cmd in stage.run_commands:
+            lines.append(f"RUN {cmd}")
+
+        # ONBUILD
+        if stage.onbuild_cmd:
+            lines.append(f"ONBUILD {stage.onbuild_cmd}")
+
+        # SHELL
+        if stage.shell:
+            shell_str = ",".join(f'"{s}"' for s in stage.shell)
+            lines.append(f"SHELL [{shell_str}]")
+
+        # STOPSIGNAL
+        if stage.stopsignal:
+            lines.append(f"STOPSIGNAL {stage.stopsignal}")
+
+        # USER
+        if stage.user:
+            lines.append(f"USER {stage.user}")
+
+        # VOLUME
+        for v in stage.volume_dirs:
+            lines.append(f'VOLUME ["{v}"]')
+
+        # EXPOSE
+        for port in stage.expose_ports:
+            lines.append(f"EXPOSE {port}")
+
+        # HEALTHCHECK
+        if stage.healthcheck:
+            lines.append(f"HEALTHCHECK {stage.healthcheck}")
+
+        # ENTRYPOINT
+        if stage.entrypoint:
+            entry_str = ",".join(f'"{e}"' for e in stage.entrypoint)
+            lines.append(f"ENTRYPOINT [{entry_str}]")
+
+        # CMD
+        if stage.cmd:
+            cmd_str = ",".join(f'"{c}"' for c in stage.cmd)
+            lines.append(f"CMD [{cmd_str}]")
+
+        lines.append("")  # spacing between stages
+
+    return "\n".join(lines).strip()
+
+
+def parse_key_value_pairs(cell: Optional[str], sep=";") -> Dict[str, str]:
+    if not cell or str(cell).strip() == "" or pd.isna(cell):
+        return {}
+    result = {}
+    for kv in str(cell).split(sep):
+        if "=" in kv:
+            k, v = kv.split("=", 1)
+            result[k.strip()] = v.strip()
+    return result
+
+
+def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
     df = pd.read_excel(file_path)
-    configs = []
+    app_configs: Dict[str, List[DockerfileStage]] = {}
 
     for _, row in df.iterrows():
-        # COPY pairs
-        copy = {}
-        if not pd.isna(row.get("copy_pairs", "")):
-            for pair in str(row["copy_pairs"]).split(";"):
-                if ":" in pair:
-                    src, dest = pair.split(":", 1)
-                    copy[src.strip()] = dest.strip()
+        app_name = str(row["app_name"])
+        stage_name = row.get("stage_name", None)
 
-        # RUN commands
-        run_commands = []
+        # ADD (JSON list)
+        add_instructions = []
+        if not pd.isna(row.get("add_files", "")) and str(row["add_files"]).strip() != "":
+            try:
+                add_list = json.loads(str(row["add_files"]))
+                for a in add_list:
+                    add_instructions.append(
+                        AddInstruction(
+                            src=a["src"],
+                            dest=a["dest"],
+                            chown=a.get("chown"),
+                        )
+                    )
+            except Exception:
+                pass
+
+        # COPY (JSON list)
+        copy_instructions = []
+        if not pd.isna(row.get("copy_pairs", "")) and str(row["copy_pairs"]).strip() != "":
+            try:
+                copy_list = json.loads(str(row["copy_pairs"]))
+                for c in copy_list:
+                    copy_instructions.append(
+                        CopyInstruction(
+                            src=c["src"],
+                            dest=c["dest"],
+                            from_stage=c.get("from"),
+                        )
+                    )
+            except Exception:
+                pass
+
+        # RUN
+        run_cmds = []
         if not pd.isna(row.get("run_commands", "")):
-            run_commands = [cmd.strip() for cmd in str(row["run_commands"]).split(";") if cmd.strip()]
+            run_cmds = [cmd.strip() for cmd in str(row["run_commands"]).split(";") if cmd.strip()]
 
-        # ENV vars
-        env_vars: Dict[str, str] = {}
-        if not pd.isna(row.get("env_vars", "")):
-            for kv in str(row["env_vars"]).split(";"):
-                if "=" in kv:
-                    k, v = kv.split("=", 1)
-                    env_vars[k.strip()] = v.strip()
+        # ENV
+        env_vars = parse_key_value_pairs(row.get("env_vars", ""), sep=";")
+
+        # ARG
+        args = parse_key_value_pairs(row.get("args", ""), sep=";")
+
+        # LABEL
+        label_pairs = parse_key_value_pairs(row.get("label_pairs", ""), sep=";")
 
         # Ports
-        expose_ports: List[int] = []
+        expose_ports = []
         if not pd.isna(row.get("expose_ports", "")):
-            expose_ports = [int(p.strip()) for p in str(row["expose_ports"]).split(";") if p.strip()]
+            expose_ports = [int(float(p.strip())) for p in str(row["expose_ports"]).replace(",", ";").split(";") if p.strip()]
 
-        # Entrypoint & Cmd
+        # Entrypoint & CMD
         entrypoint = str(row["entrypoint"]).split() if not pd.isna(row.get("entrypoint")) else None
         cmd = str(row["cmd"]).split() if not pd.isna(row.get("cmd")) else None
 
-        configs.append(
-            DockerfileConfig(
-                base_image=str(row["base_image"]),
-                workdir=row.get("workdir", "/app"),
-                copy=copy,
-                run_commands=run_commands,
-                env_vars=env_vars,
-                expose_ports=expose_ports,
-                entrypoint=entrypoint,
-                cmd=cmd
-            )
+        # Shell
+        shell = None
+        if not pd.isna(row.get("shell", "")) and str(row["shell"]).strip() != "":
+            try:
+                shell = json.loads(str(row["shell"]))
+            except Exception:
+                shell = str(row["shell"]).split()
+
+        # Volumes
+        volume_dirs = []
+        if not pd.isna(row.get("volume_dirs", "")):
+            volume_dirs = [v.strip() for v in str(row["volume_dirs"]).replace(",", ";").split(";") if v.strip()]
+
+        stage = DockerfileStage(
+            name=stage_name,
+            base_image=str(row["base_image"]),
+            workdir=row.get("workdir"),
+            add=add_instructions,
+            copy=copy_instructions,
+            run_commands=run_cmds,
+            env_vars=env_vars,
+            args=args,
+            expose_ports=expose_ports,
+            entrypoint=entrypoint,
+            cmd=cmd,
+            label_pairs=label_pairs,
+            maintainer=row.get("maintainer"),
+            onbuild_cmd=row.get("onbuild_cmd"),
+            shell=shell,
+            stopsignal=row.get("stopsignal"),
+            user=row.get("user"),
+            volume_dirs=volume_dirs,
+            healthcheck=row.get("healthcheck"),
         )
 
-    return configs
+        if app_name not in app_configs:
+            app_configs[app_name] = []
+        app_configs[app_name].append(stage)
+
+    return app_configs
 
 
 def create_dockerfiles_for_all_apps(excel_path: str, output_dir: str) -> None:
-    configs = load_configs_from_excel(excel_path)
-    for i, config in enumerate(configs, start=1):
-        app_name = f"app_{i}"
-        dockerfile_content = generate_dockerfile(config)
+    app_configs = load_configs_from_excel(excel_path)
+    for app_name, stages in app_configs.items():
+        dockerfile_content = generate_dockerfile(stages)
         folder = os.path.join(output_dir, app_name)
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "Dockerfile"), "w") as f:
             f.write(dockerfile_content)
         print(f"✅ Dockerfile generated for {app_name} at {folder}/Dockerfile")
-
