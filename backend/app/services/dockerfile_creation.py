@@ -72,10 +72,65 @@ class DockerfileStage:
         self.healthcheck = healthcheck
 
 
+# def validate_and_fix_stage_config(stage: DockerfileStage) -> DockerfileStage:
+#     """
+#     Validate and fix common configuration issues in Dockerfile stages
+#     """
+#     base_image = stage.base_image.lower()
+    
+#     # Check for nginx + Python conflicts
+#     if 'nginx' in base_image:
+#         # If using nginx but trying to run Python, suggest fixes
+#         has_python_commands = False
+#         python_indicators = ['pip install', 'python', 'pip3', 'requirements.txt']
+        
+#         # Check RUN commands
+#         for cmd in stage.run_commands:
+#             if any(indicator in cmd.lower() for indicator in python_indicators):
+#                 has_python_commands = True
+#                 break
+        
+#         # Check ENTRYPOINT/CMD for Python
+#         if stage.entrypoint and any('python' in str(ep).lower() for ep in stage.entrypoint):
+#             has_python_commands = True
+#         if stage.cmd and any('python' in str(c).lower() for c in stage.cmd):
+#             has_python_commands = True
+            
+#         if has_python_commands:
+#             print(f"⚠️  WARNING: Detected nginx base image with Python commands for {stage.name or 'stage'}")
+#             print("   Automatically fixing: switching to python:3.9-slim base image")
+#             stage.base_image = "python:3.9-slim"
+            
+#     # Check for Python base images that don't have requirements.txt handling
+#     elif 'python' in base_image:
+#         # Ensure we have proper Python setup if requirements.txt is mentioned
+#         has_requirements = any('requirements.txt' in cmd for cmd in stage.run_commands)
+#         if has_requirements:
+#             # Make sure we copy requirements.txt first
+#             requirements_copied = any('requirements.txt' in copy.src for copy in stage.copy)
+#             if not requirements_copied:
+#                 print(f"⚠️  Adding COPY requirements.txt for {stage.name or 'stage'}")
+#                 stage.copy.insert(0, CopyInstruction("requirements.txt", "requirements.txt"))
+    
+#     # Check for common port exposure issues
+#     if stage.expose_ports:
+#         # If running a Python web app, make sure it's configured properly
+#         if 'python' in base_image.lower() and stage.cmd:
+#             # Add WORKDIR if not specified for Python apps
+#             if not stage.workdir:
+#                 stage.workdir = "/app"
+#                 print(f"⚠️  Adding WORKDIR /app for Python application")
+    
+#     return stage
+
+
 def generate_dockerfile(stages: List[DockerfileStage]) -> str:
     lines = []
 
     for stage in stages:
+        # Validate and fix configuration issues
+        # stage = validate_and_fix_stage_config(stage)
+        
         # FROM
         if stage.name:
             lines.append(f"FROM {stage.base_image} AS {stage.name}")
@@ -159,7 +214,7 @@ def generate_dockerfile(stages: List[DockerfileStage]) -> str:
 
 
 def parse_key_value_pairs(cell: Optional[str], sep=";") -> Dict[str, str]:
-    if not cell or str(cell).strip() == "" or pd.isna(cell):
+    if not cell or str(cell).strip() == "":
         return {}
     result = {}
     for kv in str(cell).split(sep):
@@ -171,6 +226,8 @@ def parse_key_value_pairs(cell: Optional[str], sep=";") -> Dict[str, str]:
 
 def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
     df = pd.read_excel(file_path)
+    # Replace NaN values with empty strings
+    df = df.fillna('')
     app_configs: Dict[str, List[DockerfileStage]] = {}
 
     for _, row in df.iterrows():
@@ -179,7 +236,7 @@ def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
 
         # ADD (JSON list)
         add_instructions = []
-        if not pd.isna(row.get("add_files", "")) and str(row["add_files"]).strip() != "":
+        if str(row.get("add_files", "")).strip() != "":
             try:
                 add_list = json.loads(str(row["add_files"]))
                 for a in add_list:
@@ -195,7 +252,7 @@ def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
 
         # COPY (JSON list)
         copy_instructions = []
-        if not pd.isna(row.get("copy_pairs", "")) and str(row["copy_pairs"]).strip() != "":
+        if str(row.get("copy_pairs", "")).strip() != "":
             try:
                 copy_list = json.loads(str(row["copy_pairs"]))
                 for c in copy_list:
@@ -211,7 +268,7 @@ def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
 
         # RUN
         run_cmds = []
-        if not pd.isna(row.get("run_commands", "")):
+        if str(row.get("run_commands", "")).strip() != "":
             run_cmds = [cmd.strip() for cmd in str(row["run_commands"]).split(";") if cmd.strip()]
 
         # ENV
@@ -225,16 +282,16 @@ def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
 
         # Ports
         expose_ports = []
-        if not pd.isna(row.get("expose_ports", "")):
+        if str(row.get("expose_ports", "")).strip() != "":
             expose_ports = [int(float(p.strip())) for p in str(row["expose_ports"]).replace(",", ";").split(";") if p.strip()]
 
         # Entrypoint & CMD
-        entrypoint = str(row["entrypoint"]).split() if not pd.isna(row.get("entrypoint")) else None
-        cmd = str(row["cmd"]).split() if not pd.isna(row.get("cmd")) else None
+        entrypoint = str(row["entrypoint"]).split() if str(row.get("entrypoint", "")).strip() != "" else None
+        cmd = str(row["cmd"]).split() if str(row.get("cmd", "")).strip() != "" else None
 
         # Shell
         shell = None
-        if not pd.isna(row.get("shell", "")) and str(row["shell"]).strip() != "":
+        if str(row.get("shell", "")).strip() != "":
             try:
                 shell = json.loads(str(row["shell"]))
             except Exception:
@@ -242,7 +299,7 @@ def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
 
         # Volumes
         volume_dirs = []
-        if not pd.isna(row.get("volume_dirs", "")):
+        if str(row.get("volume_dirs", "")).strip() != "":
             volume_dirs = [v.strip() for v in str(row["volume_dirs"]).replace(",", ";").split(";") if v.strip()]
 
         stage = DockerfileStage(
