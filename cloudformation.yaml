@@ -1,0 +1,36 @@
+AWSTemplateFormatVersion: 2010-09-09
+Description: IAM Role for Kubernetes Accelerator to assume via STS
+
+Parameters:
+  ExternalId:
+    Type: String
+    Description: External ID to enforce secure role assumption
+  AcceleratorAccountId:
+    Type: String
+    Description: AWS Account ID where the Kubernetes Accelerator runs
+
+Resources:
+  KubernetesAcceleratorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: KubernetesAcceleratorRole
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub arn:aws:iam::${AcceleratorAccountId}:root
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryFullAccess
+        - arn:aws:iam::aws:policy/AmazonEKSClusterPolicy
+        - arn:aws:iam::aws:policy/AmazonEKSServicePolicy
+
+
+Outputs:
+  RoleArn:
+    Description: ARN of the role to assume with STS
+    Value: !GetAtt KubernetesAcceleratorRole.Arn
