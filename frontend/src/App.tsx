@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import FileUpload from './components/FileUpload';
 import ConfigPreview from './components/ConfigPreview';
 import BuildDashboard from './components/BuildDashboard';
+import AwsAuthComponent from './components/AwsAuthComponent';
 import { UploadResponse } from './api/client';
 
 function App() {
@@ -64,6 +65,12 @@ function App() {
               </div>
             </div>
           )}
+
+          {/* AWS Authentication Section */}
+          <AwsAuthComponent onCredentialsUpdated={() => {
+            // Optionally refresh build dashboard or show notification
+            console.log('AWS credentials updated');
+          }} />
 
           {/* File Upload Section */}
           <FileUpload 
