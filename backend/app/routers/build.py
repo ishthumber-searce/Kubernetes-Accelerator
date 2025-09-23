@@ -10,8 +10,8 @@ from typing import Dict, Any
 import sys
 sys.path.append('..')
 
-from app.services.dockerfile_creation import create_dockerfiles_for_all_apps
-from app.services.build_and_push import build_image, push_image, BuildPushError
+from app.services.dockerfile_creation import create_dockerfiles_for_all_apps, load_configs_from_excel
+from app.services.build_and_push import build_image, push_image, build_app_from_config, BuildPushError
 
 router = APIRouter()
 
@@ -73,39 +73,49 @@ async def list_apps():
 
 @router.post("/build/{app_name}")
 async def build_app(app_name: str, background_tasks: BackgroundTasks):
-    """Build Docker image for a specific app"""
+    """Build Docker image for a specific app with GitHub or local context support"""
     try:
-        app_folder = os.path.join(OUTPUT_DIR, app_name)
-        if not os.path.exists(app_folder):
-            raise HTTPException(status_code=404, detail=f"App {app_name} not found")
+        # Load configurations from the most recent Excel file
+        excel_files = [f for f in os.listdir(UPLOAD_DIR) if f.endswith(('.xlsx', '.xls'))]
+        if not excel_files:
+            raise HTTPException(status_code=404, detail="No Excel file found. Please upload a configuration file first.")
         
+        latest_file = max(excel_files, key=lambda x: os.path.getctime(os.path.join(UPLOAD_DIR, x)))
+        excel_path = os.path.join(UPLOAD_DIR, latest_file)
+        
+        # Load app configurations
+        app_configs = load_configs_from_excel(excel_path)
+        
+        if app_name not in app_configs:
+            available_apps = list(app_configs.keys())
+            raise HTTPException(
+                status_code=404, 
+                detail=f"App '{app_name}' not found in Excel configuration. Available apps: {available_apps}"
+            )
+        
+        # Check if Dockerfile exists (should be generated first)
+        app_folder = os.path.join(OUTPUT_DIR, app_name)
         dockerfile_path = os.path.join(app_folder, "Dockerfile")
         if not os.path.exists(dockerfile_path):
-            raise HTTPException(status_code=404, detail=f"Dockerfile not found for {app_name}")
+            raise HTTPException(
+                status_code=404, 
+                detail=f"Dockerfile not found for {app_name}. Please generate Dockerfiles first using /generate-dockerfiles endpoint."
+            )
         
-        # Create a valid ECR repository name
-        # ECR repo names must be 2-256 characters, lowercase, and contain only letters, numbers, hyphens, underscores, periods, and slashes
-        repo_name = app_name.lower().replace('_', '-')
+        print(f"🚀 Building app: {app_name}")
         
-        # Ensure minimum length and add prefix if needed
-        if len(repo_name) < 2:
-            repo_name = f"k8s-app-{repo_name}"
-        elif not repo_name.startswith(('k8s-', 'app-')):
-            repo_name = f"k8s-{repo_name}"
-        
-        tag = "latest"
-        
-        # Build image using environment variables for AWS config
-        image_uri = build_image(
-            folder=app_folder,
-            repo_name=repo_name,
-            tag=tag
+        # Use the new configuration-based build function
+        # This automatically detects GitHub context vs local build
+        image_uri = build_app_from_config(
+            app_name=app_name,
+            app_configs=app_configs,
+            output_dir=OUTPUT_DIR
         )
-        
         return {
             "message": f"Build completed for {app_name}",
             "image_uri": image_uri,
-            "app_name": app_name
+            "app_name": app_name,
+            "excel_file_used": latest_file
         }
     
     except BuildPushError as e:

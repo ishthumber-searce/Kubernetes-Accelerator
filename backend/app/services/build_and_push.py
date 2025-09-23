@@ -13,6 +13,9 @@ class BuildPushError(Exception):
 
 def get_aws_session():
     """Create a boto3 session with credentials from environment variables"""
+    # Reload .env file to get the latest credentials
+    load_dotenv(override=True)
+    
     aws_access_key_id = os.getenv('AWS_ACCESS_KEY_ID')
     aws_secret_access_key = os.getenv('AWS_SECRET_ACCESS_KEY')
     aws_session_token = os.getenv('AWS_SESSION_TOKEN')  # Optional for temporary credentials
@@ -38,6 +41,9 @@ def get_aws_session():
 def check_aws_credentials() -> bool:
     """Check if AWS credentials are properly configured"""
     try:
+        # Reload .env file to get the latest credentials
+        load_dotenv(override=True)
+        
         aws_access_key_id = os.getenv('AWS_ACCESS_KEY_ID')
         aws_secret_access_key = os.getenv('AWS_SECRET_ACCESS_KEY')
         region = os.getenv('AWS_DEFAULT_REGION', 'ap-south-1')
@@ -139,12 +145,21 @@ def build_image(
     no_cache: bool = False,
     buildx: bool = False,
     platforms: Optional[List[str]] = None,
-    fail_on: str = "CRITICAL"
+    fail_on: str = "CRITICAL",
+    github_context: Optional[str] = None
 ) -> str:
     """
-    Build the Dockerfile located in `folder` and tag it for ECR.
-    Uses environment variables for AWS configuration if not provided.
-    Returns image_uri.
+    Build the Dockerfile and tag it for ECR.
+    Supports both local folder builds and GitHub remote context builds.
+    
+    Args:
+        folder: Local folder containing Dockerfile (ignored if github_context provided)
+        repo_name: ECR repository name
+        github_context: Optional GitHub URL for remote build (e.g., "https://github.com/user/repo.git#main")
+        ... other params
+        
+    Returns:
+        image_uri: The built image URI
     """
     # Get configuration from environment variables if not provided
     if not aws_account_id:
@@ -155,9 +170,28 @@ def build_image(
     if not region:
         region = os.getenv('ECR_REGION', os.getenv('AWS_DEFAULT_REGION', 'ap-south-1'))
     
-    dockerfile_path = os.path.join(folder, dockerfile)
-    if not os.path.isfile(dockerfile_path):
-        raise BuildPushError(f"Dockerfile not found at {dockerfile_path}")
+    # Determine build context and dockerfile path
+    if github_context:
+        # Remote GitHub build - Use absolute path for locally generated Dockerfile
+        build_context = github_context
+        dockerfile_path = os.path.abspath(os.path.join(folder, dockerfile))  # Absolute path to local Dockerfile
+        print(f"🐙 Building from GitHub context: {github_context}")
+        print(f"📄 Using local Dockerfile (absolute path): {dockerfile_path}")
+        print(f"ℹ️  This allows using locally generated Dockerfile with remote GitHub repository")
+    else:
+        # Local folder build
+        build_context = folder
+        dockerfile_path = os.path.join(folder, dockerfile)
+        print(f"📁 Building from local context: {folder}")
+        print(f"📄 Using local Dockerfile: {dockerfile_path}")
+    
+    # Verify Dockerfile exists locally
+    if not os.path.isfile(dockerfile_path if github_context else dockerfile_path):
+        if github_context:
+            raise BuildPushError(f"Local Dockerfile not found at {dockerfile_path}. "
+                               f"For GitHub builds, the Dockerfile must be generated locally first.")
+        else:
+            raise BuildPushError(f"Dockerfile not found at {dockerfile_path}")
     
     # Check AWS credentials before proceeding
     if not check_aws_credentials():
@@ -176,7 +210,7 @@ def build_image(
             "--platform", platform_arg,
             "-t", image_uri,
             "-f", dockerfile_path,
-            folder,
+            build_context,  # Use build_context (either folder or GitHub URL)
         ]
         # add build args
         if build_args:
@@ -201,15 +235,48 @@ def build_image(
         if build_args:
             for k, v in build_args.items():
                 build_cmd += ["--build-arg", f"{k}={v}"]
-        build_cmd += ["-t", image_uri, "-f", dockerfile_path, folder]
+        build_cmd += ["-t", image_uri, "-f", dockerfile_path, build_context]  # Use build_context
         print("🔨 Running docker build:", " ".join(build_cmd))
         print(f"   DOCKER_BUILDKIT={docker_buildkit}")
+        print(f"   Build context: {build_context}")
+        print(f"   Dockerfile: {dockerfile_path}")
+        
+        # Special logging for GitHub context
+        if github_context:
+            print(f"   🐙 GitHub remote build context")
+            print(f"   📄 Using absolute local Dockerfile path")
+        
         p = subprocess.run(build_cmd, check=False, capture_output=True, text=True, env=env)
         if p.returncode != 0:
             print("❌ Docker build failed!")
             print("STDOUT:", p.stdout)
             print("STDERR:", p.stderr)
-            raise BuildPushError(f"docker build failed:\nSTDOUT: {p.stdout}\nSTDERR: {p.stderr}")
+            
+            # Provide helpful error messages for common issues
+            stderr_str = p.stderr.lower()
+            if "buildkit" in stderr_str and "buildx" in stderr_str:
+                raise BuildPushError(
+                    f"Docker BuildKit/buildx error. Try setting DOCKER_BUILDKIT=0 in .env file to use legacy builder:\n"
+                    f"STDERR: {p.stderr}"
+                )
+            elif "could not read username" in stderr_str or "repository does not exist" in stderr_str:
+                raise BuildPushError(
+                    f"GitHub repository access error. Check if:\n"
+                    f"1. Repository URL is correct: {github_context if github_context else 'N/A'}\n"
+                    f"2. Repository is public OR valid GitHub token is provided\n"
+                    f"3. Token has 'repo' permissions\n"
+                    f"STDERR: {p.stderr}"
+                )
+            elif "dockerfile" in stderr_str and ("no such file" in stderr_str or "not found" in stderr_str):
+                raise BuildPushError(
+                    f"Dockerfile path error:\n"
+                    f"- Dockerfile path: {dockerfile_path}\n"
+                    f"- Build context: {build_context}\n"
+                    f"- GitHub context: {'Yes' if github_context else 'No'}\n"
+                    f"STDERR: {p.stderr}"
+                )
+            else:
+                raise BuildPushError(f"docker build failed:\nSTDOUT: {p.stdout}\nSTDERR: {p.stderr}")
         print("✅ docker build completed")
 
         # Check if Trivy scan should be skipped
@@ -232,3 +299,53 @@ def push_image(image_uri: str) -> None:
     if p.returncode != 0:
         raise BuildPushError(f"docker push failed:\n{p.stderr}")
     print(f"✅ Image pushed: {image_uri}")
+
+
+def build_app_from_config(app_name: str, app_configs, output_dir: str = "output", **build_kwargs) -> str:
+    """
+    Build Docker image for an app using its configuration from Excel.
+    Automatically detects if GitHub remote context should be used.
+    
+    Args:
+        app_name: Name of the app to build
+        app_configs: App configurations loaded from Excel
+        output_dir: Directory containing generated Dockerfiles
+        **build_kwargs: Additional arguments passed to build_image()
+        
+    Returns:
+        image_uri: The built image URI
+    """
+    from .dockerfile_creation import get_authenticated_github_context
+    
+    if app_name not in app_configs:
+        raise BuildPushError(f"App '{app_name}' not found in configurations")
+    
+    stages = app_configs[app_name]
+    if not stages:
+        raise BuildPushError(f"No stages found for app '{app_name}'")
+    
+    # Get the first stage for GitHub context (assuming all stages use same repo)
+    first_stage = stages[0]
+    
+    # Determine build approach
+    github_context = get_authenticated_github_context(first_stage)
+    
+    if github_context:
+        print(f"🐙 App '{app_name}' will be built from GitHub: {github_context}")
+        
+        # Use remote GitHub build
+        return build_image(
+            folder=os.path.join(output_dir, app_name),  # Local Dockerfile location
+            repo_name=app_name.lower().replace('_', '-'),  # ECR repo naming
+            github_context=github_context,
+            **build_kwargs
+        )
+    else:
+        print(f"📁 App '{app_name}' will be built from local context (no GitHub repo configured)")
+        
+        # Use local build (existing behavior)
+        return build_image(
+            folder=os.path.join(output_dir, app_name),
+            repo_name=app_name.lower().replace('_', '-'),
+            **build_kwargs
+        )

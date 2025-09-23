@@ -33,6 +33,9 @@ class DockerfileStage:
         self,
         name: Optional[str],
         base_image: str,
+        github_repo_url: Optional[str] = None,
+        github_branch: Optional[str] = None,
+        github_token: Optional[str] = None,
         workdir: Optional[str] = None,
         add: Optional[List[AddInstruction]] = None,
         copy: Optional[List[CopyInstruction]] = None,
@@ -53,6 +56,9 @@ class DockerfileStage:
     ):
         self.name = name
         self.base_image = base_image
+        self.github_repo_url = github_repo_url
+        self.github_branch = github_branch or "main"
+        self.github_token = github_token
         self.workdir = workdir
         self.add = add or []
         self.copy = copy or []
@@ -125,6 +131,12 @@ class DockerfileStage:
 
 
 def generate_dockerfile(stages: List[DockerfileStage]) -> str:
+    """
+    Generate Dockerfile content from stages.
+    
+    Note: When using GitHub remote build context, all COPY/ADD paths
+    should be relative to the GitHub repository root, not local paths.
+    """
     lines = []
 
     for stage in stages:
@@ -210,7 +222,79 @@ def generate_dockerfile(stages: List[DockerfileStage]) -> str:
 
         lines.append("")  # spacing between stages
 
-    return "\n".join(lines).strip()
+    return "\n".join(lines)
+
+
+def get_github_build_context(stage: DockerfileStage) -> Optional[str]:
+    """
+    Get the GitHub build context URL for remote Docker builds.
+    
+    Returns:
+        - None if no GitHub repo configured (use local build)
+        - GitHub URL with branch for remote build context
+    """
+    if not stage.github_repo_url:
+        return None
+    
+    # Format: https://github.com/user/repo.git#branch
+    repo_url = stage.github_repo_url
+    branch = stage.github_branch or "main"
+    
+    # Ensure URL ends with .git
+    if not repo_url.endswith('.git'):
+        repo_url += '.git'
+    
+    return f"{repo_url}#{branch}"
+
+
+def get_authenticated_github_context(stage: DockerfileStage) -> Optional[str]:
+    """
+    Get authenticated GitHub build context URL for private repositories.
+    
+    Returns:
+        - None if no GitHub repo configured
+        - Authenticated GitHub URL for private repos
+        - Regular GitHub URL for public repos (no token)
+    """
+    if not stage.github_repo_url:
+        return None
+    
+    repo_url = stage.github_repo_url
+    branch = stage.github_branch or "main"
+    token = stage.github_token
+    
+    # Ensure URL ends with .git
+    if not repo_url.endswith('.git'):
+        repo_url += '.git'
+    
+    if token:
+        # Replace https://github.com/ with https://token@github.com/
+        if repo_url.startswith('https://github.com/'):
+            auth_url = repo_url.replace('https://github.com/', f'https://{token}@github.com/')
+            return f"{auth_url}#{branch}"
+        else:
+            # Handle other formats if needed
+            return f"{repo_url}#{branch}"
+    else:
+        # Public repository - no authentication needed
+        return f"{repo_url}#{branch}"
+
+
+def has_github_context(app_configs: Dict[str, List[DockerfileStage]]) -> Dict[str, bool]:
+    """
+    Check which apps have GitHub build context configured.
+    
+    Returns:
+        Dictionary mapping app names to boolean indicating GitHub context availability
+    """
+    github_apps = {}
+    
+    for app_name, stages in app_configs.items():
+        # Check if any stage has GitHub repo URL
+        has_github = any(stage.github_repo_url for stage in stages)
+        github_apps[app_name] = has_github
+    
+    return github_apps.strip()
 
 
 def parse_key_value_pairs(cell: Optional[str], sep=";") -> Dict[str, str]:
@@ -305,6 +389,9 @@ def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
         stage = DockerfileStage(
             name=stage_name,
             base_image=str(row["base_image"]),
+            github_repo_url=str(row.get("github_repo_url", "")).strip() or None,
+            github_branch=str(row.get("github_branch", "main")).strip() or "main",
+            github_token=str(row.get("github_token", "")).strip() or None,
             workdir=row.get("workdir"),
             add=add_instructions,
             copy=copy_instructions,

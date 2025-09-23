@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 # Load environment variables from .env file
 load_dotenv()
 
-from app.routers import upload, build, files
+from app.routers import upload, build, files, aws_auth
 
 app = FastAPI(
     title="Kubernetes Accelerator API",
@@ -31,6 +31,7 @@ app.add_middleware(
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(build.router, prefix="/api", tags=["build"])
 app.include_router(files.router, prefix="/api", tags=["files"])
+app.include_router(aws_auth.router, prefix="/api/aws", tags=["aws-auth"])
 
 # Serve static files (if needed)
 if os.path.exists("static"):
@@ -48,6 +49,9 @@ async def health_check():
 async def aws_status():
     """Check AWS credentials and configuration status"""
     from app.services.build_and_push import check_aws_credentials
+    
+    # Reload environment variables
+    load_dotenv(override=True)
     
     try:
         credentials_valid = check_aws_credentials()
@@ -77,6 +81,9 @@ async def test_aws_credentials():
     """Detailed AWS credentials testing"""
     from app.services.build_and_push import get_aws_session
     import boto3
+    
+    # Reload environment variables
+    load_dotenv(override=True)
     
     try:
         # Test 1: Environment variables
