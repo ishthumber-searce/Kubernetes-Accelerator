@@ -1,0 +1,27 @@
+autoscaling:
+  enabled: false
+  maxReplicas: 10
+  minReplicas: 1
+  targetCPUUtilizationPercentage: 80
+env:
+  VAR_1: f
+  VAR_2: s
+image:
+  tag: latest
+ingress:
+  enabled: false
+  hosts: []
+replicaCount: 1
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 200m
+    memory: 128Mi
+selectedResources:
+- Deployment
+- Service
+- ConfigMap
+service:
+  type: ClusterIP

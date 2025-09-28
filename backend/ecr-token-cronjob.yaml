@@ -1,0 +1,38 @@
+# CronJob to automatically refresh ECR token every 10 hours
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ecr-token-refresh
+  namespace: default
+spec:
+  schedule: "0 */10 * * *" # Every 10 hours
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: ecr-service-account
+          containers:
+            - name: ecr-token-refresh
+              image: amazon/aws-cli:latest
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  # Get ECR login token
+                  TOKEN=$(aws ecr get-login-password --region ap-south-1)
+
+                  # Create/update the secret
+                  kubectl create secret docker-registry ecr-registry-secret \
+                    --docker-server=088585194665.dkr.ecr.ap-south-1.amazonaws.com \
+                    --docker-username=AWS \
+                    --docker-password=$TOKEN \
+                    --namespace=default \
+                    --dry-run=client -o yaml | kubectl apply -f -
+
+                  echo "ECR token refreshed successfully at $(date)"
+              env:
+                - name: AWS_DEFAULT_REGION
+                  value: "ap-south-1"
+          restartPolicy: OnFailure
+          imagePullSecrets:
+            - name: ecr-registry-secret

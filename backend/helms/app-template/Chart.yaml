@@ -1,0 +1,16 @@
+apiVersion: v2
+name: app-template
+description: A generic Helm chart for microservice applications
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - microservice
+  - application
+  - kubernetes
+home: https://github.com/IshThumber/EKS-Axl
+sources:
+  - https://github.com/IshThumber/EKS-Axl
+maintainers:
+  - name: IshThumber
+    email: your-email@example.com

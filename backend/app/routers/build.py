@@ -208,3 +208,101 @@ async def build_all_apps():
     
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error building all apps: {str(e)}")
+
+# List all the Pushed apps for reference
+@router.get("/pushed-apps")
+async def list_pushed_apps():
+    """List all pushed apps in ECR for reference"""
+    try:
+        # Get AWS configuration from environment
+        aws_account_id = os.getenv('AWS_ACCOUNT_ID')
+        region = os.getenv('ECR_REGION', os.getenv('AWS_DEFAULT_REGION', 'ap-south-1'))
+        
+        if not aws_account_id:
+            raise HTTPException(status_code=400, detail="AWS_ACCOUNT_ID not configured in environment")
+        
+        import boto3
+        ecr = boto3.client('ecr', region_name=region)
+        
+        repositories = ecr.describe_repositories()['repositories']
+        
+        all_images = []
+        for repo in repositories:
+            repo_name = repo['repositoryName']
+            images = ecr.list_images(repositoryName=repo_name)['imageIds']
+            for img in images:
+                tag = img.get('imageTag', 'latest')
+                image_uri = f"{aws_account_id}.dkr.ecr.{region}.amazonaws.com/{repo_name}:{tag}"
+                all_images.append({
+                    "repository": repo_name,
+                    "tag": tag,
+                    "image_uri": image_uri
+                })
+        
+        print("📦 Total pushed apps found:", len(all_images))
+        print("pushed apps", all_images)
+        return {
+            "total_repositories": len(repositories),
+            "total_images": len(all_images),
+            "images": all_images
+        }
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error listing pushed images: {str(e)}")
+
+
+
+# All pushed apps within the Xlsx file
+@router.get("/pushed-apps-from-excel")
+async def list_pushed_apps_from_excel():
+    """List all pushed apps that were defined in the latest Excel configuration"""
+    try:
+        # Find the most recent Excel file
+        excel_files = [f for f in os.listdir(UPLOAD_DIR) if f.endswith(('.xlsx', '.xls'))]
+        if not excel_files:
+            raise HTTPException(status_code=404, detail="No Excel file found")
+        
+        latest_file = max(excel_files, key=lambda x: os.path.getctime(os.path.join(UPLOAD_DIR, x)))
+        excel_path = os.path.join(UPLOAD_DIR, latest_file)
+        
+        # Load app configurations
+        app_configs = load_configs_from_excel(excel_path)
+        defined_apps = list(app_configs.keys())
+        
+        # Get AWS configuration from environment
+        aws_account_id = os.getenv('AWS_ACCOUNT_ID')
+        region = os.getenv('ECR_REGION', os.getenv('AWS_DEFAULT_REGION', 'ap-south-1'))
+        
+        if not aws_account_id:
+            raise HTTPException(status_code=400, detail="AWS_ACCOUNT_ID not configured in environment")
+        
+        import boto3
+        ecr = boto3.client('ecr', region_name=region)
+        
+        repositories = ecr.describe_repositories()['repositories']
+        
+        pushed_apps = []
+        for repo in repositories:
+            repo_name = repo['repositoryName']
+            if repo_name in [app.lower().replace('_', '-') for app in defined_apps]:
+                images = ecr.list_images(repositoryName=repo_name)['imageIds']
+                for img in images:
+                    tag = img.get('imageTag', 'latest')
+                    image_uri = f"{aws_account_id}.dkr.ecr.{region}.amazonaws.com/{repo_name}:{tag}"
+                    pushed_apps.append({
+                        "repository": repo_name,
+                        "tag": tag,
+                        "image_uri": image_uri
+                    })
+        
+        print(f"📦 Total pushed apps found from Excel-defined apps: {len(pushed_apps)}")
+        print("pushed apps from excel", pushed_apps)
+        return {
+            "excel_file_used": latest_file,
+            "defined_apps_count": len(defined_apps),
+            "pushed_apps_count": len(pushed_apps),
+            "pushed_apps": pushed_apps
+        }
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error listing pushed images from Excel-defined apps: {str(e)}")

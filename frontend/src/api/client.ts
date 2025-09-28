@@ -1,11 +1,11 @@
-import axios from 'axios';
+import axios from "axios";
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api';
+const API_BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:8000/api";
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
-    'Content-Type': 'application/json',
+    "Content-Type": "application/json",
   },
 });
 
@@ -66,35 +66,82 @@ export interface CurrentCredentials {
   error?: string;
 }
 
+// Helm interfaces
+export interface HelmApp {
+  name: string;
+  values_file: string;
+  image_repository: string;
+  port: number;
+  autoscaling_enabled: boolean;
+}
+
+export interface HelmDeploymentResult {
+  app_name: string;
+  status: "success" | "failed";
+  release_info?: any;
+  error?: string;
+}
+
+export interface HelmRelease {
+  name: string;
+  namespace: string;
+  revision: string;
+  updated: string;
+  status: string;
+  chart: string;
+  app_version: string;
+}
+
+export interface HelmValuesResponse {
+  message: string;
+  excel_file_used: string;
+  generated_files: Array<{
+    app_name: string;
+    values_file: string;
+    ecr_repository: string;
+  }>;
+  total_apps: number;
+  values_directory: string;
+}
+
+export interface KubernetesContext {
+  context: string | null;
+  cluster: string | null;
+  namespace: string | null;
+  user: string | null;
+  connected: boolean;
+  error?: string;
+}
+
 // File upload
 export const uploadExcel = async (file: File): Promise<UploadResponse> => {
   const formData = new FormData();
-  formData.append('file', file);
-  
-  const response = await apiClient.post('/upload-excel', formData, {
+  formData.append("file", file);
+
+  const response = await apiClient.post("/upload-excel", formData, {
     headers: {
-      'Content-Type': 'multipart/form-data',
+      "Content-Type": "multipart/form-data",
     },
   });
-  
+
   return response.data;
 };
 
 // Get configuration preview
 export const getConfigPreview = async () => {
-  const response = await apiClient.get('/config-preview');
+  const response = await apiClient.get("/config-preview");
   return response.data;
 };
 
 // Generate Dockerfiles
 export const generateDockerfiles = async () => {
-  const response = await apiClient.post('/generate-dockerfiles');
+  const response = await apiClient.post("/generate-dockerfiles");
   return response.data;
 };
 
 // Get apps list
 export const getApps = async (): Promise<AppsListResponse> => {
-  const response = await apiClient.get('/apps');
+  const response = await apiClient.get("/apps");
   return response.data;
 };
 
@@ -112,14 +159,14 @@ export const pushApp = async (appName: string): Promise<BuildResponse> => {
 
 // Build all apps
 export const buildAllApps = async () => {
-  const response = await apiClient.post('/build-all');
+  const response = await apiClient.post("/build-all");
   return response.data;
 };
 
 // Get Dockerfile content
 export const getDockerfile = async (appName: string): Promise<string> => {
   const response = await apiClient.get(`/dockerfile/${appName}`, {
-    responseType: 'text',
+    responseType: "text",
   });
   return response.data;
 };
@@ -130,19 +177,124 @@ export const getAppFiles = async (appName: string) => {
   return response.data;
 };
 
+// Get Pushed apps
+export const getPushedApps = async () => {
+  const response = await apiClient.get("/pushed-apps-from-excel");
+  return response.data;
+};
+
 // AWS Authentication endpoints
 export const assumeRole = async (request: AssumeRoleRequest): Promise<AssumeRoleResponse> => {
-  const response = await apiClient.post('/aws/assume-role', request);
+  const response = await apiClient.post("/aws/assume-role", request);
   return response.data;
 };
 
 export const getCurrentCredentials = async (): Promise<CurrentCredentials> => {
-  const response = await apiClient.get('/aws/current-credentials');
+  const response = await apiClient.get("/aws/current-credentials");
   return response.data;
 };
 
 export const clearCredentials = async () => {
-  const response = await apiClient.post('/aws/clear-credentials');
+  const response = await apiClient.post("/aws/clear-credentials");
+  return response.data;
+};
+
+// Helm endpoints
+export const generateHelmValues = async (forceRegenerate: boolean = false): Promise<HelmValuesResponse> => {
+  const response = await apiClient.post("/helm/generate-values", {
+    force_regenerate: forceRegenerate,
+  });
+  return response.data;
+};
+
+export const getHelmApps = async (): Promise<{ apps: HelmApp[]; total_apps: number }> => {
+  const response = await apiClient.get("/helm/apps");
+  return response.data;
+};
+
+export const deployHelmApp = async (
+  appName: string,
+  options?: {
+    namespace?: string;
+    wait?: boolean;
+    timeout?: string;
+  }
+) => {
+  const response = await apiClient.post(`/helm/deploy/${appName}`, {
+    app_name: appName,
+    namespace: options?.namespace || "default",
+    wait: options?.wait ?? true,
+    timeout: options?.timeout || "300s",
+  });
+  return response.data;
+};
+
+export const deployAllHelmApps = async () => {
+  const response = await apiClient.post("/helm/deploy-all");
+  return response.data;
+};
+
+export const getHelmReleases = async (): Promise<{ releases: HelmRelease[]; total_releases: number }> => {
+  const response = await apiClient.get("/helm/releases");
+  return response.data;
+};
+
+export const getHelmAppStatus = async (appName: string) => {
+  const response = await apiClient.get(`/helm/status/${appName}`);
+  return response.data;
+};
+
+export const uninstallHelmApp = async (appName: string) => {
+  const response = await apiClient.delete(`/helm/uninstall/${appName}`);
+  return response.data;
+};
+
+export const upgradeHelmApp = async (appName: string) => {
+  const response = await apiClient.post(`/helm/upgrade/${appName}`);
+  return response.data;
+};
+
+export const getHelmAppValues = async (appName: string) => {
+  const response = await apiClient.get(`/helm/values/${appName}`);
+  return response.data;
+};
+
+export const updateHelmAppValues = async (appName: string, values: any) => {
+  const response = await apiClient.put(`/helm/values/${appName}`, values);
+  return response.data;
+};
+
+export const helmHealthCheck = async () => {
+  const response = await apiClient.get("/helm/health");
+  return response.data;
+};
+
+export const getKubernetesContext = async () => {
+  const response = await apiClient.get("/helm/kube-context");
+  return response.data;
+};
+
+export const generateHelmCharts = async (forceRegenerate: boolean = false): Promise<any> => {
+  const response = await apiClient.post("/helm/generate-charts", {
+    force_regenerate: forceRegenerate,
+  });
+  return response.data;
+};
+
+export const runCompleteHelmPipeline = async () => {
+  const response = await apiClient.post("/helm/complete-pipeline");
+  return response.data;
+};
+
+// Save Helm configuration
+export const saveHelmConfiguration = async (appName: string, config: any) => {
+  const response = await apiClient.post(`/helm/save-config/${appName}`, config);
+  return response.data;
+};
+
+// Save and deploy Helm configuration
+export const saveAndDeployHelmConfiguration = async (appName: string, config: any) => {
+  const response = await apiClient.post(`/helm/save-and-deploy/${appName}`, config);
   return response.data;
 };
 

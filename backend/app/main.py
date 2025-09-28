@@ -6,11 +6,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 import os
 from dotenv import load_dotenv
+import uvicorn
 
 # Load environment variables from .env file
 load_dotenv()
 
-from app.routers import upload, build, files, aws_auth
+from app.routers import upload, build, files, aws_auth, helm
 
 app = FastAPI(
     title="Kubernetes Accelerator API",
@@ -32,6 +33,7 @@ app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(build.router, prefix="/api", tags=["build"])
 app.include_router(files.router, prefix="/api", tags=["files"])
 app.include_router(aws_auth.router, prefix="/api/aws", tags=["aws-auth"])
+app.include_router(helm.router, prefix="/api", tags=["helm"])
 
 # Serve static files (if needed)
 if os.path.exists("static"):
@@ -155,3 +157,7 @@ async def test_aws_credentials():
             "error": f"Test failed: {str(e)}",
             "tests": {}
         }
+
+
+if __name__ == "__main__":
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)

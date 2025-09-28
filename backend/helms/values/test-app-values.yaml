@@ -1,0 +1,41 @@
+autoscaling:
+  enabled: true
+  maxReplicas: 10
+  minReplicas: 2
+  targetCPUUtilizationPercentage: 70
+env:
+- name: DATABASE_URL
+  value: postgres://localhost:5432/testdb
+- name: DEBUG
+  value: 'false'
+fullnameOverride: test-app
+image:
+  pullPolicy: Always
+  repository: 088585194665.dkr.ecr.ap-south-1.amazonaws.com/test-app
+  tag: v1.0.0
+imagePullSecrets:
+- name: ecr-registry-secret
+ingress:
+  annotations: {}
+  className: ''
+  enabled: true
+  hosts:
+  - host: test-app.example.com
+    paths:
+    - path: /
+      pathType: Prefix
+  tls: []
+nameOverride: test-app
+replicaCount: 2
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 200m
+    memory: 256Mi
+service:
+  enabled: true
+  port: 80
+  targetPort: 8080
+  type: ClusterIP
