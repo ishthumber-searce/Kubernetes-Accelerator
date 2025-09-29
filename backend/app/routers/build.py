@@ -153,9 +153,9 @@ async def push_app(app_name: str):
         # Use the same repository naming logic as the build endpoint
         repo_name = app_name.lower().replace('_', '-')
         if len(repo_name) < 2:
-            repo_name = f"k8s-app-{repo_name}"
+            repo_name = f"{repo_name}"
         elif not repo_name.startswith(('k8s-', 'app-')):
-            repo_name = f"k8s-{repo_name}"
+            repo_name = f"{repo_name}"
         
         tag = "latest"
         image_uri = f"{aws_account_id}.dkr.ecr.{region}.amazonaws.com/{repo_name}:{tag}"
