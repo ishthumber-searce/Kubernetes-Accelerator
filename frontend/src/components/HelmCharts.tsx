@@ -13,13 +13,16 @@ import {
   saveHelmConfiguration,
   saveAndDeployHelmConfiguration,
   getKubernetesContext,
+  deleteHelmValues,
   HelmApp,
   HelmRelease,
   KubernetesContext,
 } from "../api/client";
+
 interface HelmChartsProps {
-  onSuccess?: (message: string) => void;
-  onError?: (error: string) => void;
+  // onSuccess?: (message: string) => void;
+  // onError?: (error: string) => void;
+  configData: any[] | null;
 }
 
 interface AlertState {
@@ -44,7 +47,7 @@ interface HelmFormData {
   env_vars: { [key: string]: string };
 }
 
-const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
+const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
   const [helmApps, setHelmApps] = useState<HelmApp[]>([]);
   const [helmReleases, setHelmReleases] = useState<HelmRelease[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -61,13 +64,13 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
   const [alert, setAlert] = useState<AlertState>({ type: null, message: "" });
   const [kubeContext, setKubeContext] = useState<KubernetesContext | null>(null);
   const [uninstallingApp, setUninstallingApp] = useState<string | null>(null);
+  const [deletingApp, setDeletingApp] = useState<string | null>(null);
 
   const [pushedApps, setPushedApps] = useState<HelmApp[]>([]);
 
   // Alert helper functions
   const showSuccessAlert = (message: string) => {
     setAlert({ type: "success", message });
-    onSuccess?.(message);
     // Auto dismiss after 5 seconds
     setTimeout(() => {
       setAlert({ type: null, message: "" });
@@ -76,7 +79,6 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
 
   const showErrorAlert = (message: string) => {
     setAlert({ type: "error", message });
-    onError?.(message);
     // Auto dismiss after 7 seconds (longer for errors)
     setTimeout(() => {
       setAlert({ type: null, message: "" });
@@ -172,7 +174,7 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
       showErrorAlert(message);
     }
   };
-  console.log(helmValues);
+
   const handleHelmAppValue = async (appName: string) => {
     ///helm/values/${appName} ==> {"app_name":"backend","values":{"autoscaling":{"enabled":true,"maxReplicas":10,"minReplicas":1,"targetCPUUtilizationPercentage":80},"env":[{"name":"VAR_1","value":"f"},{"name":"VAR_2","value":"s"}],"image":{"pullPolicy":"Always","repository":"088585194665.dkr.ecr.ap-south-1.amazonaws.com/backend","tag":"latest"},"imagePullSecrets":[{"name":"ecr-registry-secret"}],"ingress":{"annotations":{},"className":"","enabled":false,"hosts":[],"tls":[]},"replicaCount":1,"resources":{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"200m","memory":"128Mi"}},"service":{"enabled":true,"port":80,"targetPort":8080,"type":"ClusterIP"}}}
     try {
@@ -220,21 +222,6 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
     }
   };
 
-  const checkHealth = async () => {
-    try {
-      const health = await helmHealthCheck();
-      setHealthStatus(health);
-      if (health.status === "healthy") {
-        showSuccessAlert("Helm service is healthy and ready");
-      } else {
-        showErrorAlert(`Helm service status: ${health.status}`);
-      }
-    } catch (error: any) {
-      console.error("Error checking Helm health:", error);
-      showErrorAlert(`Failed to check Helm health: ${error.message}`);
-    }
-  };
-
   const handleUninstallHelmApp = async (appName: string) => {
     setUninstallingApp(appName);
     try {
@@ -246,6 +233,28 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
       showErrorAlert(message);
     } finally {
       setUninstallingApp(null);
+    }
+  };
+
+  const handleDeleteHelmValues = async (appName: string) => {
+    // if (
+    //   !confirm(
+    //     `Are you sure you want to delete the Helm values and chart files for ${appName}? This action cannot be undone.`
+    //   )
+    // ) {
+    //   return;
+    // }
+
+    setDeletingApp(appName);
+    try {
+      await deleteHelmValues(appName);
+      showSuccessAlert(`Helm files for ${appName} deleted successfully`);
+      await loadHelmApps(); // Refresh the apps list
+    } catch (error: any) {
+      const message = error.response?.data?.detail || error.message || `Failed to delete ${appName} files`;
+      showErrorAlert(message);
+    } finally {
+      setDeletingApp(null);
     }
   };
 
@@ -657,7 +666,9 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
           disabled={isGenerating}
           className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400"
         >
-          {isGenerating ? "Generating..." : "Generate Helm Values"}
+          {/* {isGenerating ? "Generating..." : "Generate Helm Values"} */}
+          Excel to Helm Values
+          {/* Changed text to "Show only Values" to avoid confusion */}
         </button>
 
         <button
@@ -693,6 +704,25 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
         </button>
       </div>
 
+      {/* Header with Apps count and Refresh button */}
+      <div className="flex justify-between items-center mb-4">
+        <h3 className="text-lg font-semibold">Helm Applications {helmApps.length > 0 && `(${helmApps.length})`}</h3>
+        <button
+          onClick={loadHelmApps}
+          className="px-3 py-1 bg-gray-600 text-white rounded text-sm hover:bg-gray-700 transition-colors duration-200 flex items-center gap-1"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+            />
+          </svg>
+          Refresh
+        </button>
+      </div>
+
       {/* Apps List */}
       <div className="grid gap-4">
         {helmApps.length === 0 ? (
@@ -708,7 +738,7 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
               }`}
             >
               <div className="flex items-center justify-between">
-                <div>
+                <div className="flex-1">
                   <h3 className="font-semibold text-lg">{app.name}</h3>
                   <p className="text-sm text-gray-600">Port: {app.port}</p>
                   <p className="text-xs text-gray-500 truncate max-w-md" title={app.image_repository}>
@@ -728,6 +758,15 @@ const HelmCharts: React.FC<HelmChartsProps> = ({ onSuccess, onError }) => {
                     className="px-3 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
                   >
                     {expandedCards.has(app.name) ? "Collapse" : "Configure"}
+                  </button>
+
+                  <button
+                    onClick={() => handleDeleteHelmValues(app.name)}
+                    disabled={deletingApp === app.name}
+                    className="px-3 py-1 bg-red-600 text-white rounded text-sm hover:bg-red-700 disabled:bg-gray-400 transition-colors duration-200"
+                    title="Delete Helm values and chart files"
+                  >
+                    {deletingApp === app.name ? "Deleting..." : "Delete"}
                   </button>
                 </div>
               </div>

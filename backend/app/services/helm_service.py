@@ -243,7 +243,8 @@ class HelmService:
                 
                 except Exception as e:
                     print(f"❌ Error reading values file {values_file}: {e}")
-            
+            print(f"✅ Listed {len(apps)} available apps with generated values")
+            print(f"Apps: {apps}")
             return apps
         
         except Exception as e:

@@ -275,9 +275,12 @@ export const getKubernetesContext = async () => {
 };
 
 export const generateHelmCharts = async (forceRegenerate: boolean = false): Promise<any> => {
-  const response = await apiClient.post("/helm/generate-charts", {
-    force_regenerate: forceRegenerate,
-  });
+  const response = await apiClient.post("/helm/generate-charts", { force_regenerate: forceRegenerate });
+  return response.data;
+};
+
+export const deleteHelmValues = async (appName: string): Promise<any> => {
+  const response = await apiClient.delete(`/helm/values/${appName}`);
   return response.data;
 };
 

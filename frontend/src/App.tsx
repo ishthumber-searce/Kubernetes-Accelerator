@@ -134,7 +134,7 @@ function App() {
           {/* Build Dashboard */}
           {uploadData && <BuildDashboard configData={uploadData.config_preview} />}
 
-          <HelmCharts />
+          {uploadData && <HelmCharts configData={uploadData.config_preview} />}
           {/* {uploadData && <></>} */}
 
           {/* Helm Dashboard */}

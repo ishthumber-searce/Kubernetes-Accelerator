@@ -15,34 +15,50 @@ from app.services.build_and_push import build_image, push_image, build_app_from_
 
 router = APIRouter()
 
+# it should be the backend folder not the router folder
+# BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Debug print to verify BASE_DIR
+# print("Base dir for build router:", BASE_DIR) #Base dir for build router: /Users/ish.thumber/Downloads/Ish/Eks-axl/backend/app
 UPLOAD_DIR = "uploads"
 OUTPUT_DIR = "output"
 
+def process_excel_and_generate(excel_path: str, output_dir: str):
+    create_dockerfiles_for_all_apps(excel_path, output_dir)
+
 @router.post("/generate-dockerfiles")
-async def generate_dockerfiles():
-    """Generate Dockerfiles from the uploaded Excel configuration"""
+async def generate_dockerfiles(background_tasks: BackgroundTasks):
+    """Generate Dockerfiles from the most recent Excel configuration"""
     try:
-        # Find the most recent Excel file
+        # Ensure upload dir exists
+        if not os.path.exists(UPLOAD_DIR):
+            raise HTTPException(status_code=404, detail="Upload directory not found")
+
+        # Find latest Excel
         excel_files = [f for f in os.listdir(UPLOAD_DIR) if f.endswith(('.xlsx', '.xls'))]
         if not excel_files:
             raise HTTPException(status_code=404, detail="No Excel file found")
-        
-        latest_file = max(excel_files, key=lambda x: os.path.getctime(os.path.join(UPLOAD_DIR, x)))
+
+        latest_file = max(excel_files, key=lambda x: os.path.getmtime(os.path.join(UPLOAD_DIR, x)))
         excel_path = os.path.join(UPLOAD_DIR, latest_file)
-        
-        # Generate Dockerfiles
-        create_dockerfiles_for_all_apps(excel_path, OUTPUT_DIR)
-        
-        # List generated apps
-        app_folders = [d for d in os.listdir(OUTPUT_DIR) if os.path.isdir(os.path.join(OUTPUT_DIR, d)) and not d.startswith('.')]
-        
+
+        # Run in background
+        background_tasks.add_task(process_excel_and_generate, excel_path, OUTPUT_DIR)
+
+        # Pre-list apps that already exist
+        app_folders = [
+            d for d in os.listdir(OUTPUT_DIR)
+            if os.path.isdir(os.path.join(OUTPUT_DIR, d)) and not d.startswith('.')
+        ]
+
         return {
-            "message": "Dockerfiles generated successfully",
+            "message": "Dockerfile generation started",
             "excel_file_used": latest_file,
-            "generated_apps": app_folders,
-            "total_apps": len(app_folders)
+            "existing_apps": app_folders,
+            "note": "Check output directory later for new Dockerfiles"
         }
-    
+
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generating Dockerfiles: {str(e)}")
 

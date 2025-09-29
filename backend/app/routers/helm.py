@@ -382,6 +382,45 @@ async def helm_health_check():
             "error": str(e)
         }
 
+@router.delete("/helm/values/{app_name}")
+async def delete_helm_values(app_name: str):
+    """Delete Helm values file for a specific application"""
+    try:
+        import os
+        import shutil
+        from pathlib import Path
+        
+        # Use correct base paths
+        base_dir = Path(__file__).parent.parent.parent / "helms"
+        values_file = base_dir / "values" / f"{app_name}-values.yaml"
+        chart_dir = base_dir / "charts" / app_name
+        
+        deleted_files = []
+        
+        # Delete values file if exists
+        if values_file.exists():
+            values_file.unlink()
+            deleted_files.append(str(values_file))
+        
+        # Delete chart directory if exists
+        if chart_dir.exists():
+            shutil.rmtree(chart_dir)
+            deleted_files.append(str(chart_dir))
+        
+        if not deleted_files:
+            raise HTTPException(status_code=404, detail=f"No values or chart files found for {app_name}")
+        
+        return {
+            "message": f"Deleted Helm files for {app_name}",
+            "app_name": app_name,
+            "deleted_files": deleted_files
+        }
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error deleting values file: {str(e)}")
+
 @router.get("/helm/kube-context")
 async def get_kubernetes_context():
     """Get current Kubernetes context information"""
