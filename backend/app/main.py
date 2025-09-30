@@ -11,7 +11,7 @@ import uvicorn
 # Load environment variables from .env file
 load_dotenv()
 
-from app.routers import upload, build, files, aws_auth, helm
+from app.routers import upload, build, files, aws_auth, helm, eks
 
 app = FastAPI(
     title="Kubernetes Accelerator API",
@@ -34,6 +34,7 @@ app.include_router(build.router, prefix="/api", tags=["build"])
 app.include_router(files.router, prefix="/api", tags=["files"])
 app.include_router(aws_auth.router, prefix="/api/aws", tags=["aws-auth"])
 app.include_router(helm.router, prefix="/api", tags=["helm"])
+app.include_router(eks.router, prefix="/api", tags=["eks"])
 
 # Serve static files (if needed)
 if os.path.exists("static"):

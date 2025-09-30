@@ -190,11 +190,20 @@ async def list_helm_releases():
         
         return {
             "releases": releases,
-            "total_releases": len(releases)
+            "total_releases": len(releases),
+            "status": "success" if releases else "no_releases_found",
+            "message": f"Found {len(releases)} Helm releases" if releases else "No Helm releases found or Helm/kubectl not available"
         }
     
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error listing Helm releases: {str(e)}")
+        # Don't raise HTTPException, return graceful response
+        return {
+            "releases": [],
+            "total_releases": 0,
+            "status": "error",
+            "message": f"Error listing Helm releases: {str(e)}",
+            "error_details": str(e)
+        }
 
 @router.get("/helm/status/{app_name}")
 async def get_helm_app_status(app_name: str):
@@ -366,21 +375,105 @@ async def save_and_deploy_helm_app(app_name: str, config: HelmConfigurationReque
 
 @router.get("/helm/health")
 async def helm_health_check():
-    """Check Helm and Kubernetes connectivity"""
+    """Check Helm and Kubernetes connectivity with detailed diagnostics"""
     try:
         helm_service = HelmService()
         health = await helm_service.health_check()
         
+        # Determine overall status
+        overall_status = "healthy" if (health.get("helm_available", False) and 
+                                     health.get("kubernetes_connected", False)) else "unhealthy"
+        
         return {
-            "status": "healthy" if health["helm_available"] and health["kubernetes_connected"] else "unhealthy",
-            "checks": health
+            "status": overall_status,
+            "checks": health,
+            "recommendations": _get_installation_recommendations(health)
         }
     
     except Exception as e:
         return {
-            "status": "unhealthy",
-            "error": str(e)
+            "status": "error",
+            "error": str(e),
+            "checks": {
+                "helm_available": False,
+                "kubernetes_connected": False,
+                "error": str(e)
+            }
         }
+
+def _get_installation_recommendations(health_data: dict) -> list:
+    """Generate installation recommendations based on health check results"""
+    recommendations = []
+    
+    if not health_data.get("helm_available", False):
+        recommendations.append({
+            "priority": "high",
+            "component": "helm",
+            "issue": "Helm is not installed or not accessible",
+            "action": "Install Helm in your environment",
+            "commands": [
+                "# For Linux/macOS:",
+                "curl https://get.helm.sh/helm-v3.13.0-linux-amd64.tar.gz | tar -xz",
+                "sudo mv linux-amd64/helm /usr/local/bin/",
+                "# Verify:",
+                "helm version"
+            ]
+        })
+    
+    if not health_data.get("kubectl_available", False):
+        recommendations.append({
+            "priority": "high", 
+            "component": "kubectl",
+            "issue": "kubectl is not installed or not accessible",
+            "action": "Install kubectl in your environment",
+            "commands": [
+                "# For Linux:",
+                "curl -LO https://storage.googleapis.com/kubernetes-release/release/$(curl -s https://storage.googleapis.com/kubernetes-release/release/stable.txt)/bin/linux/amd64/kubectl",
+                "chmod +x kubectl && sudo mv kubectl /usr/local/bin/",
+                "# Verify:",
+                "kubectl version --client"
+            ]
+        })
+    
+    if health_data.get("kubectl_available", False) and not health_data.get("cluster_connected", False):
+        current_context = health_data.get("current_context", "unknown")
+        recommendations.append({
+            "priority": "high",
+            "component": "kubernetes-cluster",
+            "issue": f"kubectl is installed but cannot connect to cluster (context: {current_context})",
+            "action": "Start a Kubernetes cluster and configure connectivity",
+            "commands": [
+                "# Check current context:",
+                "kubectl config current-context",
+                "# Check available contexts:",
+                "kubectl config get-contexts",
+                "# For local development, start a cluster:",
+                "# Option 1: Docker Desktop (enable Kubernetes in settings)",
+                "# Option 2: minikube",
+                "minikube start",
+                "# Option 3: kind",
+                "kind create cluster --name dev-cluster",
+                "# Test connection:",
+                "kubectl cluster-info"
+            ],
+            "common_solutions": [
+                "Enable Kubernetes in Docker Desktop",
+                "Start minikube cluster",
+                "Create kind cluster",
+                "Configure cloud cluster access (AWS EKS, GKE, AKS)"
+            ]
+        })
+    
+    if not health_data.get("template_directory_exists", False):
+        recommendations.append({
+            "priority": "low",
+            "component": "helm-templates",
+            "issue": "Helm template directory not found",
+            "action": f"Ensure template directory exists at {health_data.get('template_directory_path', 'unknown')}",
+            "commands": ["mkdir -p " + health_data.get('template_directory_path', '')]
+        })
+    
+    return recommendations
 
 @router.delete("/helm/values/{app_name}")
 async def delete_helm_values(app_name: str):

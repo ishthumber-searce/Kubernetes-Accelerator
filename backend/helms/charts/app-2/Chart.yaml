@@ -1,0 +1,6 @@
+apiVersion: v2
+appVersion: latest
+description: A Helm chart for app-2 application
+name: app-2
+type: application
+version: 0.1.0

@@ -2,6 +2,11 @@ import axios from "axios";
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:8000/api";
 
+console.log('🔧 API Client Configuration:', { 
+  baseURL: API_BASE_URL, 
+  env: process.env.REACT_APP_API_URL 
+});
+
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   headers: {
@@ -298,6 +303,81 @@ export const saveHelmConfiguration = async (appName: string, config: any) => {
 // Save and deploy Helm configuration
 export const saveAndDeployHelmConfiguration = async (appName: string, config: any) => {
   const response = await apiClient.post(`/helm/save-and-deploy/${appName}`, config);
+  return response.data;
+};
+
+// EKS endpoints
+export interface EKSHealthResponse {
+  status: string;
+  checks: {
+    terraform_available: boolean;
+    aws_cli_available: boolean;
+    kubectl_available: boolean;
+    aws_credentials_configured: boolean;
+  };
+  recommendations: Array<{
+    component: string;
+    issue: string;
+    action: string;
+    command: string;
+  }>;
+}
+
+export interface EKSValidationResponse {
+  valid: boolean;
+  warnings: string[];
+  errors: string[];
+  estimated_cost?: string;
+}
+
+export interface EKSCluster {
+  cluster_name: string;
+  status: string;
+  endpoint?: string;
+  version?: string;
+  created_at?: string;
+}
+
+export interface EKSClustersResponse {
+  clusters: EKSCluster[];
+  total_clusters: number;
+}
+
+export const eksHealthCheck = async (): Promise<EKSHealthResponse> => {
+  console.log('🚀 Making EKS health check request to:', apiClient.defaults.baseURL + '/eks/health');
+  const response = await apiClient.get("/eks/health");
+  console.log('📡 EKS Health response received:', response.data);
+  return response.data;
+};
+
+export const validateEKSConfig = async (config: any): Promise<EKSValidationResponse> => {
+  const response = await apiClient.post("/eks/validate-config", config);
+  return response.data;
+};
+
+export const getEKSClusters = async (): Promise<EKSClustersResponse> => {
+  const response = await apiClient.get("/eks/clusters");
+  return response.data;
+};
+
+export const getEKSClusterStatus = async (clusterName: string) => {
+  const response = await apiClient.get(`/eks/clusters/${clusterName}/status`);
+  return response.data;
+};
+
+export const buildAndDeployToEKS = async (request: {
+  apps_to_build: string[];
+  eks_config: any;
+  force_recreate_cluster: boolean;
+}) => {
+  const response = await apiClient.post("/eks/build-and-deploy", request);
+  return response.data;
+};
+
+export const deleteEKSCluster = async (clusterName: string) => {
+  console.log(`🗑️ Calling API to delete EKS cluster: ${clusterName}`);
+  const response = await apiClient.delete(`/eks/cluster/${clusterName}`);
+  console.log(`✅ Delete cluster API response:`, response.data);
   return response.data;
 };
 

@@ -54,7 +54,7 @@ class HelmService:
     async def check_helm_availability(self) -> bool:
         """Check if Helm is available"""
         try:
-            result = await self._run_command(["helm", "version", "--short"])
+            result = await self._run_command(["helm", "version", "--short"], ignore_errors=True)
             return result.returncode == 0
         except Exception:
             return False
@@ -62,14 +62,15 @@ class HelmService:
     async def check_kubernetes_connectivity(self) -> bool:
         """Check if kubectl can connect to cluster"""
         try:
-            result = await self._run_command(["kubectl", "cluster-info"])
+            result = await self._run_command(["kubectl", "cluster-info"], ignore_errors=True)
             return result.returncode == 0
         except Exception:
             return False
     
-    async def _run_command(self, command: List[str], cwd: Optional[str] = None) -> subprocess.CompletedProcess:
+    async def _run_command(self, command: List[str], cwd: Optional[str] = None, ignore_errors: bool = False) -> subprocess.CompletedProcess:
         """Run shell command asynchronously"""
         try:
+            print(f"🔧 Executing: {' '.join(command)}")
             process = await asyncio.create_subprocess_exec(
                 *command,
                 cwd=cwd,
@@ -86,11 +87,29 @@ class HelmService:
             )
             
             if result.returncode != 0:
-                raise HelmError(f"Command failed: {' '.join(command)}\nError: {result.stderr}")
+                error_msg = f"Command failed: {' '.join(command)}\nReturn code: {result.returncode}\nSTDOUT: {result.stdout}\nSTDERR: {result.stderr}"
+                print(f"❌ {error_msg}")
+                
+                if not ignore_errors:
+                    raise HelmError(error_msg)
+            else:
+                print(f"✅ Command succeeded: {' '.join(command)}")
             
             return result
+            
+        except FileNotFoundError as fnf:
+            error_msg = f"Command not found: {command[0]}. Please ensure it is installed and in PATH."
+            print(f"❌ {error_msg}")
+            if not ignore_errors:
+                raise HelmError(error_msg)
+            return subprocess.CompletedProcess(args=command, returncode=127, stdout="", stderr=error_msg)
+            
         except Exception as e:
-            raise HelmError(f"Failed to execute command: {' '.join(command)}\nError: {str(e)}")
+            error_msg = f"Failed to execute command: {' '.join(command)}\nError: {str(e)}"
+            print(f"❌ {error_msg}")
+            if not ignore_errors:
+                raise HelmError(error_msg)
+            return subprocess.CompletedProcess(args=command, returncode=1, stdout="", stderr=str(e))
     
     def _generate_app_values(self, app_data: Dict[str, Any]) -> Dict[str, Any]:
         """Generate Helm values for a specific application"""
@@ -363,19 +382,73 @@ class HelmService:
     async def list_releases(self, namespace: str = None) -> List[Dict[str, Any]]:
         """List all Helm releases"""
         try:
+            # First check if helm is available in current environment
+            helm_check = await self._run_command(["which", "helm"], ignore_errors=True)
+            if helm_check.returncode != 0:
+                print("❌ Helm is not installed or not in PATH")
+                print(f"   Current PATH: {os.environ.get('PATH', 'Not set')[:200]}...")
+                print(f"   Virtual env: {os.environ.get('VIRTUAL_ENV', 'None')}")
+                print("💡 Install Helm: curl https://get.helm.sh/helm-v3.13.0-linux-amd64.tar.gz | tar -xz")
+                return []
+            else:
+                print(f"✅ Helm found at: {helm_check.stdout.strip()}")
+            
+            # Check helm version
+            version_result = await self._run_command(["helm", "version", "--short"], ignore_errors=True)
+            if version_result.returncode != 0:
+                print(f"❌ Helm version check failed: {version_result.stderr}")
+                return []
+            else:
+                print(f"✅ Helm version: {version_result.stdout.strip()}")
+            
             command = ["helm", "list", "-o", "json"]
             if namespace:
                 command.extend(["-n", namespace])
             else:
                 command.append("--all-namespaces")
             
-            result = await self._run_command(command)
-            releases = json.loads(result.stdout) if result.stdout.strip() else []
+            print(f"🔍 Running command: {' '.join(command)}")
+            result = await self._run_command(command, ignore_errors=True)
             
+            if result.returncode != 0:
+                print(f"❌ Helm list command failed with return code {result.returncode}")
+                print(f"   STDERR: {result.stderr}")
+                
+                if "cluster unreachable" in result.stderr.lower() or "connection refused" in result.stderr.lower():
+                    print("💡 Kubernetes cluster connectivity issue detected:")
+                    print("   - No cluster is running or accessible")
+                    print("   - Try: kubectl cluster-info")
+                    print("   - Check: kubectl config current-context")
+                    if "localhost:8080" in result.stderr:
+                        print("   - This suggests no cluster is configured or cluster is down")
+                        print("   - For local development, start: Docker Desktop, minikube, or kind")
+                elif "forbidden" in result.stderr.lower() or "unauthorized" in result.stderr.lower():
+                    print("💡 This looks like a Kubernetes authentication issue")
+                    print("   - Check: kubectl auth can-i list pods")
+                    print("   - Verify: kubectl config view --minify")
+                else:
+                    print("💡 Unknown Helm/Kubernetes connectivity issue")
+                    print("   - Try: helm version")
+                    print("   - Check: kubectl version")
+                    
+                return []
+            
+            if not result.stdout.strip():
+                print("ℹ️ No Helm releases found (empty output)")
+                return []
+            
+            releases = json.loads(result.stdout)
+            print(f"✅ Found {len(releases)} Helm releases")
             return releases
         
+        except json.JSONDecodeError as je:
+            print(f"❌ Failed to parse Helm output as JSON: {str(je)}")
+            print(f"Raw output: {result.stdout if 'result' in locals() else 'No output'}")
+            return []
         except Exception as e:
-            raise HelmError(f"Failed to list releases: {str(e)}")
+            print(f"❌ Unexpected error listing releases: {str(e)}")
+            print(f"   Exception type: {type(e).__name__}")
+            return []
     
     async def get_application_status(self, app_name: str, namespace: str = "default") -> Dict[str, Any]:
         """Get status of a specific application"""
@@ -552,10 +625,26 @@ class HelmService:
         }
     
     async def health_check(self) -> Dict[str, Any]:
-        """Check Helm and Kubernetes health"""
+        """Check Helm and Kubernetes health in the current environment"""
         try:
-            helm_available = await self.check_helm_availability()
-            k8s_connected = await self.check_kubernetes_connectivity()
+            # Check Helm availability
+            helm_result = await self._run_command(["helm", "version", "--short"], ignore_errors=True)
+            helm_available = helm_result.returncode == 0
+            helm_error = helm_result.stderr if helm_result.returncode != 0 else None
+            
+            # Check kubectl availability  
+            kubectl_result = await self._run_command(["kubectl", "version", "--client"], ignore_errors=True)
+            k8s_connected = kubectl_result.returncode == 0
+            kubectl_error = kubectl_result.stderr if kubectl_result.returncode != 0 else None
+            
+            # Check current kubectl context
+            context_result = await self._run_command(["kubectl", "config", "current-context"], ignore_errors=True)
+            current_context = context_result.stdout.strip() if context_result.returncode == 0 else "No context set"
+            
+            # Check if we can actually connect to a cluster (separate from kubectl being installed)
+            cluster_result = await self._run_command(["kubectl", "cluster-info", "--request-timeout=3s"], ignore_errors=True)
+            cluster_connected = cluster_result.returncode == 0
+            cluster_error = cluster_result.stderr if cluster_result.returncode != 0 else None
             
             # Check if template directory exists
             template_exists = self.template_dir.exists()
@@ -564,14 +653,77 @@ class HelmService:
             values_dir_exists = self.values_dir.exists()
             values_count = len(list(self.values_dir.glob("*-values.yaml"))) if values_dir_exists else 0
             
+            # Provide installation guidance
+            install_guidance = {}
+            if not helm_available:
+                install_guidance["helm"] = {
+                    "issue": "Helm not found in current environment",
+                    "solutions": [
+                        "Install Helm: curl https://get.helm.sh/helm-v3.13.0-linux-amd64.tar.gz | tar -xz && sudo mv linux-amd64/helm /usr/local/bin/",
+                        "Or use package manager: brew install helm (macOS) or apt install helm (Ubuntu)",
+                        "Verify installation: helm version"
+                    ]
+                }
+            
+            if not k8s_connected:
+                install_guidance["kubectl"] = {
+                    "issue": "kubectl not found in current environment", 
+                    "solutions": [
+                        "Install kubectl: curl -LO https://storage.googleapis.com/kubernetes-release/release/$(curl -s https://storage.googleapis.com/kubernetes-release/release/stable.txt)/bin/linux/amd64/kubectl",
+                        "Or use package manager: brew install kubectl (macOS) or apt install kubectl (Ubuntu)",
+                        "Make executable: chmod +x kubectl && sudo mv kubectl /usr/local/bin/",
+                        "Configure cluster access: kubectl config set-context"
+                    ]
+                }
+            
+            if k8s_connected and not cluster_connected:
+                install_guidance["cluster"] = {
+                    "issue": f"kubectl found but cannot connect to cluster (current context: {current_context})",
+                    "cluster_endpoint": "localhost:8080" if "localhost:8080" in str(cluster_error) else "unknown",
+                    "solutions": [
+                        "# Check available contexts:",
+                        "kubectl config get-contexts",
+                        "# Check current context details:",
+                        "kubectl config view --minify",
+                        "# Set correct context if needed:",
+                        "kubectl config use-context <context-name>",
+                        "# For local development, you might need to start a cluster:",
+                        "# - Docker Desktop with Kubernetes enabled",
+                        "# - minikube start",
+                        "# - kind create cluster", 
+                        "# Test connection:",
+                        "kubectl cluster-info"
+                    ],
+                    "common_issues": [
+                        "No Kubernetes cluster running locally",
+                        "Wrong kubectl context selected", 
+                        "Cluster endpoint unreachable",
+                        "Authentication/authorization issues"
+                    ]
+                }
+            
             return {
                 "helm_available": helm_available,
-                "kubernetes_connected": k8s_connected,
+                "helm_error": helm_error,
+                "kubectl_available": k8s_connected,
+                "kubectl_error": kubectl_error,
+                "cluster_connected": cluster_connected,
+                "cluster_error": cluster_error,
+                "current_context": current_context,
+                "kubernetes_connected": k8s_connected and cluster_connected,  # Both kubectl and cluster connection
                 "template_directory_exists": template_exists,
+                "template_directory_path": str(self.template_dir),
                 "values_directory_exists": values_dir_exists,
+                "values_directory_path": str(self.values_dir),
                 "values_files_count": values_count,
                 "ecr_account_id": self.ecr_account_id,
-                "ecr_region": self.ecr_region
+                "ecr_region": self.ecr_region,
+                "install_guidance": install_guidance,
+                "environment_check": {
+                    "python_path": os.environ.get("PATH", ""),
+                    "virtual_env": os.environ.get("VIRTUAL_ENV", "Not in virtual environment"),
+                    "working_directory": os.getcwd()
+                }
             }
         
         except Exception as e:

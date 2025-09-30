@@ -3,8 +3,9 @@ import FileUpload from "./components/FileUpload";
 import ConfigPreview from "./components/ConfigPreview";
 import BuildDashboard from "./components/BuildDashboard";
 import AwsAuthComponent from "./components/AwsAuthComponent";
-import { UploadResponse } from "./api/client";
 import HelmCharts from "./components/HelmCharts";
+import EKSComponent from "./components/EKSComponent";
+import { UploadResponse } from "./api/client";
 
 function App() {
   const [uploadData, setUploadData] = useState<UploadResponse | null>(null);
@@ -27,8 +28,8 @@ function App() {
       <header className="bg-white shadow-sm border-b">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center py-4">
-            <h1 className="text-2xl font-bold text-gray-900">Kubernetes Accelerator</h1>
-            <div className="text-sm text-gray-500">Docker Build & Push Platform</div>
+            <h1 className="text-2xl font-bold text-gray-900">EKS Accelerator</h1>
+            <div className="text-sm text-gray-500">Docker Build & EKS Deployment Platform</div>
           </div>
         </div>
       </header>
@@ -134,10 +135,12 @@ function App() {
           {/* Build Dashboard */}
           {uploadData && <BuildDashboard configData={uploadData.config_preview} />}
 
-          {uploadData && <HelmCharts configData={uploadData.config_preview} />}
-          {/* {uploadData && <></>} */}
+          {/* EKS Deployment */}
+          {uploadData && <EKSComponent configData={uploadData.config_preview} />}
 
           {/* Helm Dashboard */}
+          {uploadData && <HelmCharts configData={uploadData.config_preview} />}
+
         </div>
       </main>
 
@@ -145,7 +148,7 @@ function App() {
       <footer className="bg-white border-t mt-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="text-center text-sm text-gray-500">
-            Kubernetes Accelerator - Streamline your Docker workflow
+            EKS Accelerator - Streamline your Docker to EKS workflow
           </div>
         </div>
       </footer>

@@ -1,0 +1,48 @@
+app:
+  name: sample-app
+  port: 8080
+  version: latest
+autoscaling:
+  enabled: true
+  maxReplicas: 10
+  minReplicas: 2
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+ecr:
+  accountId: '537124964367'
+  enabled: true
+  region: ap-south-1
+  secretName: ecr-registry-secret
+env:
+- name: VARS
+  value: APP_ENV=production
+healthCheck:
+  enabled: true
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 30
+    periodSeconds: 10
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 5
+image:
+  pullPolicy: Always
+  repository: 537124964367.dkr.ecr.ap-south-1.amazonaws.com/sample-app
+  tag: latest
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 128Mi
+service:
+  enabled: true
+  port: 80
+  targetPort: 8080
+  type: ClusterIP

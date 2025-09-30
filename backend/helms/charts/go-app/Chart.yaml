@@ -1,0 +1,6 @@
+apiVersion: v2
+appVersion: latest
+description: A Helm chart for go-app application
+name: go-app
+type: application
+version: 0.1.0
