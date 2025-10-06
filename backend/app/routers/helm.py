@@ -35,6 +35,7 @@ class HelmValuesRequest(BaseModel):
 
 class HelmConfigurationRequest(BaseModel):
     """Configuration model for Helm deployments"""
+    app_name: str
     replicas: int = 2
     image_tag: str = "v1.0.0"
     resources_cpu_request: str = "200m"
@@ -94,9 +95,9 @@ async def generate_helm_values(request: HelmValuesRequest):
         excel_path = os.path.join(UPLOAD_DIR, latest_file)
         
         # Generate values files
-        helm_service = HelmService()
-        generated_files = await helm_service.generate_values_from_excel(
+        generated_files = await generate_helm_values_from_excel(
             excel_path, 
+            output_dir=VALUES_DIR,
             force_regenerate=request.force_regenerate
         )
         
@@ -124,7 +125,7 @@ async def list_helm_apps():
         }
     
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error listing Helm apps: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error listing Helm apps: x{str(e)}")
 
 @router.post("/helm/deploy/{app_name}")
 async def deploy_helm_app(app_name: str, request: HelmDeployRequest):
@@ -288,7 +289,7 @@ async def save_helm_configuration(app_name: str, config: HelmConfigurationReques
     """Save Helm configuration for a specific application"""
     try:
         helm_service = HelmService()
-        
+        print(config)
         # Convert configuration to Helm values format
         helm_values = {
             "replicaCount": config.replicas,

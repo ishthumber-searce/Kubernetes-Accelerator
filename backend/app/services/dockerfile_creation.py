@@ -420,6 +420,9 @@ def load_configs_from_excel(file_path: str) -> Dict[str, List[DockerfileStage]]:
 
 def create_dockerfiles_for_all_apps(excel_path: str, output_dir: str) -> None:
     app_configs = load_configs_from_excel(excel_path)
+    print(f"Loaded configurations for {len(app_configs)} applications.")
+    print(app_configs)
+    print(f"Generating Dockerfiles in {output_dir}...")
     for app_name, stages in app_configs.items():
         dockerfile_content = generate_dockerfile(stages)
         folder = os.path.join(output_dir, app_name)

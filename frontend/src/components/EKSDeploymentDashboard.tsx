@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { getEKSClusters, buildAndDeployToEKS, deleteEKSCluster } from '../api/client';
+import React, { useState, useEffect } from "react";
+import { getEKSClusters, buildAndDeployToEKS, deleteEKSCluster } from "../api/client";
+import { Info } from "lucide-react";
 
 interface EKSConfiguration {
   cluster_name: string;
@@ -23,7 +24,7 @@ interface EKSConfiguration {
 }
 
 interface BuildAndDeployRequest {
-  apps_to_build: string[];  // Keep for API compatibility but will be empty
+  apps_to_build: string[]; // Keep for API compatibility but will be empty
   eks_config: EKSConfiguration;
   force_recreate_cluster: boolean;
 }
@@ -47,7 +48,7 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
   configuration,
   onDeploymentStart,
   onDeploymentComplete,
-  onClusterDeleted
+  onClusterDeleted,
 }) => {
   const [clusters, setClusters] = useState<ClusterStatus[]>([]);
   const [forceRecreate, setForceRecreate] = useState(false);
@@ -73,20 +74,18 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
     loadClusters();
   }, []);
 
-
-
   const loadClusters = async () => {
     try {
       const response = await getEKSClusters();
       setClusters(response.clusters || []);
     } catch (error) {
-      console.error('Failed to load clusters:', error);
+      console.error("Failed to load clusters:", error);
     }
   };
 
   const startInfrastructureCreation = async () => {
     setIsDeploying(true);
-    setDeploymentProgress({ phase: 'Initializing', message: 'Starting deployment...', progress: 0 });
+    setDeploymentProgress({ phase: "Initializing", message: "Starting deployment...", progress: 0 });
     setDeploymentLogs([]);
     setDeploymentStatus(null);
 
@@ -96,36 +95,36 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
 
     try {
       const deployRequest: BuildAndDeployRequest = {
-        apps_to_build: [],  // Empty since this is infrastructure-only
+        apps_to_build: [], // Empty since this is infrastructure-only
         eks_config: configuration,
-        force_recreate_cluster: forceRecreate
+        force_recreate_cluster: forceRecreate,
       };
 
       // Simulate infrastructure creation phases for UI demonstration
       const phases = [
-        { phase: 'Initializing', message: 'Initializing Terraform...', progress: 20 },
-        { phase: 'Planning', message: 'Planning infrastructure changes...', progress: 40 },
-        { phase: 'Creating', message: 'Creating EKS cluster...', progress: 60 },
-        { phase: 'Configuring', message: 'Configuring node groups and networking...', progress: 80 },
-        { phase: 'Complete', message: 'EKS cluster infrastructure created!', progress: 100 }
+        { phase: "Initializing", message: "Initializing Terraform...", progress: 20 },
+        { phase: "Planning", message: "Planning infrastructure changes...", progress: 40 },
+        { phase: "Creating", message: "Creating EKS cluster...", progress: 60 },
+        { phase: "Configuring", message: "Configuring node groups and networking...", progress: 80 },
+        { phase: "Complete", message: "EKS cluster infrastructure created!", progress: 100 },
       ];
 
       for (let index = 0; index < phases.length; index++) {
         const phaseInfo = phases[index];
         setDeploymentProgress(phaseInfo);
-        setDeploymentLogs(prev => [...prev, `${new Date().toLocaleTimeString()} - ${phaseInfo.message}`]);
-        
+        setDeploymentLogs((prev) => [...prev, `${new Date().toLocaleTimeString()} - ${phaseInfo.message}`]);
+
         if (index < phases.length - 1) {
-          await new Promise(resolve => setTimeout(resolve, 2000)); // Simulate work
+          await new Promise((resolve) => setTimeout(resolve, 2000)); // Simulate work
         }
       }
 
       // Make the actual API call
       await buildAndDeployToEKS(deployRequest);
-      
+
       setDeploymentStatus({
         success: true,
-        message: `Successfully created EKS cluster infrastructure: ${configuration.cluster_name}`
+        message: `Successfully created EKS cluster infrastructure: ${configuration.cluster_name}`,
       });
 
       if (onDeploymentComplete) {
@@ -134,12 +133,11 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
 
       // Refresh cluster list
       await loadClusters();
-
     } catch (error: any) {
-      console.error('Deployment failed:', error);
+      console.error("Deployment failed:", error);
       setDeploymentStatus({
         success: false,
-        message: error.response?.data?.detail || 'Deployment failed. Please check the logs.'
+        message: error.response?.data?.detail || "Deployment failed. Please check the logs.",
       });
 
       if (onDeploymentComplete) {
@@ -155,13 +153,13 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
     setDeploymentProgress(null);
     setDeploymentStatus({
       success: false,
-      message: 'Deployment cancelled by user'
+      message: "Deployment cancelled by user",
     });
   };
 
   const handleDeleteCluster = async () => {
     if (!configuration.cluster_name) {
-      alert('No cluster name specified');
+      alert("No cluster name specified");
       return;
     }
 
@@ -171,10 +169,10 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
 
     try {
       const response = await deleteEKSCluster(configuration.cluster_name);
-      
+
       setDeleteStatus({
         success: true,
-        message: `Successfully deleted cluster ${configuration.cluster_name} and all associated resources`
+        message: `Successfully deleted cluster ${configuration.cluster_name} and all associated resources`,
       });
 
       // Refresh cluster list
@@ -184,19 +182,18 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
       if (onClusterDeleted) {
         onClusterDeleted();
       }
-
     } catch (error: any) {
-      console.error('Delete failed:', error);
+      console.error("Delete failed:", error);
       setDeleteStatus({
         success: false,
-        message: error.response?.data?.detail || 'Failed to delete cluster. Please check the logs.'
+        message: error.response?.data?.detail || "Failed to delete cluster. Please check the logs.",
       });
     } finally {
       setDeleteInProgress(false);
     }
   };
 
-  const existingCluster = clusters.find(c => c.cluster_name === configuration.cluster_name);
+  const existingCluster = clusters.find((c) => c.cluster_name === configuration.cluster_name);
 
   return (
     <div className="bg-white rounded-lg shadow-lg p-6">
@@ -219,8 +216,8 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
           </div>
           <div>
             <span className="text-sm font-medium text-gray-700">Status:</span>
-            <p className={`font-medium ${existingCluster ? 'text-green-600' : 'text-orange-600'}`}>
-              {existingCluster ? 'Running' : 'Not Created'}
+            <p className={`font-medium ${existingCluster ? "text-green-600" : "text-orange-600"}`}>
+              {existingCluster ? "Running" : "Not Created"}
             </p>
           </div>
           <div>
@@ -228,7 +225,7 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
             <p className="text-gray-900">{configuration.node_group.desired_size} nodes</p>
           </div>
         </div>
-        
+
         {existingCluster && (
           <div className="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg">
             <div className="flex items-center">
@@ -238,9 +235,7 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
               <span className="text-green-800 font-medium">Cluster is ready for deployment</span>
             </div>
             {existingCluster.endpoint && (
-              <div className="mt-2 text-sm text-green-700">
-                Endpoint: {existingCluster.endpoint}
-              </div>
+              <div className="mt-2 text-sm text-green-700">Endpoint: {existingCluster.endpoint}</div>
             )}
           </div>
         )}
@@ -252,9 +247,7 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
         <div className="space-y-4">
           <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
             <div className="flex items-center">
-              <svg className="w-5 h-5 text-blue-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
+              <Info className="w-5 h-5 text-blue-800 mr-2" />
               <span className="text-blue-800 font-medium">This step creates EKS cluster infrastructure only</span>
             </div>
             <p className="mt-2 text-sm text-blue-700">
@@ -284,9 +277,16 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
           <div className="mt-2 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
             <div className="flex items-center">
               <svg className="w-5 h-5 text-yellow-600 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
+                />
               </svg>
-              <span className="text-yellow-800 font-medium">Warning: This will destroy the existing cluster and all data</span>
+              <span className="text-yellow-800 font-medium">
+                Warning: This will destroy the existing cluster and all data
+              </span>
             </div>
           </div>
         )}
@@ -310,7 +310,7 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
               <span>{deploymentProgress.progress}%</span>
             </div>
             <div className="w-full bg-blue-200 rounded-full h-2">
-              <div 
+              <div
                 className="bg-blue-600 h-2 rounded-full transition-all duration-300"
                 style={{ width: `${deploymentProgress.progress}%` }}
               ></div>
@@ -334,12 +334,16 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
 
       {/* Deployment Status */}
       {deploymentStatus && (
-        <div className={`mb-6 p-4 rounded-lg ${deploymentStatus.success ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
+        <div
+          className={`mb-6 p-4 rounded-lg ${
+            deploymentStatus.success ? "bg-green-50 border border-green-200" : "bg-red-50 border border-red-200"
+          }`}
+        >
           <div className="flex items-center">
-            <svg 
-              className={`w-5 h-5 mr-2 ${deploymentStatus.success ? 'text-green-600' : 'text-red-600'}`}
-              fill="none" 
-              stroke="currentColor" 
+            <svg
+              className={`w-5 h-5 mr-2 ${deploymentStatus.success ? "text-green-600" : "text-red-600"}`}
+              fill="none"
+              stroke="currentColor"
               viewBox="0 0 24 24"
             >
               {deploymentStatus.success ? (
@@ -348,11 +352,11 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               )}
             </svg>
-            <span className={`font-medium ${deploymentStatus.success ? 'text-green-800' : 'text-red-800'}`}>
-              {deploymentStatus.success ? 'Deployment Successful!' : 'Deployment Failed'}
+            <span className={`font-medium ${deploymentStatus.success ? "text-green-800" : "text-red-800"}`}>
+              {deploymentStatus.success ? "Deployment Successful!" : "Deployment Failed"}
             </span>
           </div>
-          <p className={`mt-2 text-sm ${deploymentStatus.success ? 'text-green-700' : 'text-red-700'}`}>
+          <p className={`mt-2 text-sm ${deploymentStatus.success ? "text-green-700" : "text-red-700"}`}>
             {deploymentStatus.message}
           </p>
         </div>
@@ -361,7 +365,7 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
       {/* Action Buttons */}
       <div className="flex justify-between items-center">
         <div className="text-sm text-gray-600">
-          {existingCluster ? 'EKS cluster infrastructure already exists' : 'Ready to create EKS cluster infrastructure'}
+          {existingCluster ? "EKS cluster infrastructure already exists" : "Ready to create EKS cluster infrastructure"}
         </div>
         <div className="flex space-x-3">
           <button
@@ -369,24 +373,24 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
             disabled={isDeploying || deleteInProgress || !!existingCluster}
             className={`px-6 py-3 rounded-lg font-semibold ${
               isDeploying || deleteInProgress || !!existingCluster
-                ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                : 'bg-blue-600 text-white hover:bg-blue-700'
+                ? "bg-gray-300 text-gray-500 cursor-not-allowed"
+                : "bg-blue-600 text-white hover:bg-blue-700"
             }`}
           >
-            {isDeploying ? 'Creating Infrastructure...' : 'Create EKS Cluster'}
+            {isDeploying ? "Creating Infrastructure..." : "Create EKS Cluster"}
           </button>
-          
+
           {existingCluster && (
             <button
               onClick={() => setShowDeleteConfirm(true)}
               disabled={isDeploying || deleteInProgress}
               className={`px-6 py-3 rounded-lg font-semibold ${
                 isDeploying || deleteInProgress
-                  ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                  : 'bg-red-600 text-white hover:bg-red-700'
+                  ? "bg-gray-300 text-gray-500 cursor-not-allowed"
+                  : "bg-red-600 text-white hover:bg-red-700"
               }`}
             >
-              {deleteInProgress ? 'Deleting...' : 'Delete Cluster'}
+              {deleteInProgress ? "Deleting..." : "Delete Cluster"}
             </button>
           )}
         </div>
@@ -398,13 +402,18 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
           <div className="bg-white rounded-lg p-6 max-w-md w-full mx-4">
             <div className="flex items-center mb-4">
               <svg className="w-6 h-6 text-red-600 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
+                />
               </svg>
               <h3 className="text-lg font-semibold text-gray-900">Confirm Cluster Deletion</h3>
             </div>
             <p className="text-gray-700 mb-6">
-              Are you sure you want to delete cluster <strong>{configuration.cluster_name}</strong>? 
-              This will permanently destroy the cluster and all associated resources. This action cannot be undone.
+              Are you sure you want to delete cluster <strong>{configuration.cluster_name}</strong>? This will
+              permanently destroy the cluster and all associated resources. This action cannot be undone.
             </p>
             <div className="flex justify-end space-x-3">
               <button
@@ -426,24 +435,25 @@ const EKSDeploymentDashboard: React.FC<EKSDeploymentDashboardProps> = ({
 
       {/* Delete Status */}
       {deleteStatus && (
-        <div className={`mt-4 p-4 rounded-lg ${
-          deleteStatus.success 
-            ? 'bg-green-50 border border-green-200' 
-            : 'bg-red-50 border border-red-200'
-        }`}>
+        <div
+          className={`mt-4 p-4 rounded-lg ${
+            deleteStatus.success ? "bg-green-50 border border-green-200" : "bg-red-50 border border-red-200"
+          }`}
+        >
           <div className="flex items-center">
-            <svg className={`w-5 h-5 mr-3 ${
-              deleteStatus.success ? 'text-green-600' : 'text-red-600'
-            }`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg
+              className={`w-5 h-5 mr-3 ${deleteStatus.success ? "text-green-600" : "text-red-600"}`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
               {deleteStatus.success ? (
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
               ) : (
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
               )}
             </svg>
-            <p className={`font-medium ${
-              deleteStatus.success ? 'text-green-800' : 'text-red-800'
-            }`}>
+            <p className={`font-medium ${deleteStatus.success ? "text-green-800" : "text-red-800"}`}>
               {deleteStatus.message}
             </p>
           </div>

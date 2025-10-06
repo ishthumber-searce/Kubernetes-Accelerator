@@ -246,10 +246,11 @@ class HelmService:
                 return apps
             
             for values_file in self.values_dir.glob("*-values.yaml"):
+                print(f"🔍 Found values file: {values_file}")
                 try:
                     with open(values_file, 'r') as f:
                         values = yaml.safe_load(f)
-                    
+                    print("values", values)
                     app_name = values.get('app', {}).get('name', values_file.stem.replace('-values', ''))
                     
                     apps.append({
@@ -527,7 +528,7 @@ class HelmService:
             values_file = self.values_dir / f"{app_name}-values.yaml"
             
             # Convert the new values to proper Helm format
-            helm_values = self._convert_to_helm_values(new_values)
+            helm_values = self._convert_to_helm_values(app_name=app_name, config=new_values)
             
             # Save updated values
             with open(values_file, 'w') as f:
@@ -544,9 +545,11 @@ class HelmService:
         except Exception as e:
             raise HelmError(f"Failed to update values for {app_name}: {str(e)}")
     
-    def _convert_to_helm_values(self, config: Dict[str, Any]) -> Dict[str, Any]:
+    def _convert_to_helm_values(self, app_name:str ,config: Dict[str, Any]) -> Dict[str, Any]:
         """Convert configuration to proper Helm values format"""
+        print("Config:", config)
         
+        image_uri = f"{self.ecr_account_id}.dkr.ecr.{self.ecr_region}.amazonaws.com/{app_name}"
         # Extract values from config (handle both camelCase and snake_case)
         replicas = config.get('replicaCount', config.get('replicas', 1))
         image_tag = config.get('image', {}).get('tag') if 'image' in config else config.get('image_tag', 'latest')
@@ -612,7 +615,7 @@ class HelmService:
         return {
             'replicaCount': replicas,
             'image': {
-                'repository': f"088585194665.dkr.ecr.ap-south-1.amazonaws.com/{config.get('app_name', 'app')}",
+                'repository': image_uri,
                 'pullPolicy': 'Always',
                 'tag': image_tag
             },

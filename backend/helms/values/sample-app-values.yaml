@@ -9,7 +9,7 @@ autoscaling:
   targetCPUUtilizationPercentage: 70
   targetMemoryUtilizationPercentage: 80
 ecr:
-  accountId: '537124964367'
+  accountId: 088585194665
   enabled: true
   region: ap-south-1
   secretName: ecr-registry-secret
@@ -32,7 +32,7 @@ healthCheck:
     periodSeconds: 5
 image:
   pullPolicy: Always
-  repository: 537124964367.dkr.ecr.ap-south-1.amazonaws.com/sample-app
+  repository: 088585194665.dkr.ecr.ap-south-1.amazonaws.com/sample-app
   tag: latest
 resources:
   limits:

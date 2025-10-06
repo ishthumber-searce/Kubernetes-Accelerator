@@ -1,5 +1,6 @@
-import React from 'react';
-import { ConfigData } from '../api/client';
+import React from "react";
+import { ConfigData } from "../api/client";
+import { FileCog } from "lucide-react";
 
 interface ConfigPreviewProps {
   data: ConfigData[] | null;
@@ -15,56 +16,75 @@ const ConfigPreview: React.FC<ConfigPreviewProps> = ({ data, filename, totalApps
   const keys = Object.keys(data[0] || {});
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <div className="flex justify-between items-center mb-4">
-        <h2 className="text-xl font-semibold">Configuration Preview</h2>
-        <div className="text-sm text-gray-500">
-          {filename && <span className="mr-4">File: {filename}</span>}
-          <span>Total Apps: {totalApps || data.length}</span>
+    <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+      <div className="bg-gradient-to-r from-purple-50 to-pink-50 px-6 py-4 border-b border-gray-100">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-3">
+            <div className="p-2 bg-purple-100 rounded-lg">
+              <FileCog className="w-5 h-5 text-purple-600" />
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900">Configuration Preview</h2>
+              <p className="text-sm text-gray-600 mt-0.5">Review your parsed application settings</p>
+            </div>
+          </div>
+          <div className="text-right">
+            {filename && <div className="text-xs text-gray-500 mb-1">{filename}</div>}
+            <div className="inline-flex items-center px-2.5 py-1 bg-purple-100 text-purple-700 text-xs font-medium rounded-full">
+              {totalApps || data.length} apps
+            </div>
+          </div>
         </div>
       </div>
-      
-      <div className="overflow-x-auto">
-        <table className="min-w-full table-auto border-collapse">
-          <thead>
-            <tr className="bg-gray-50">
-              <th className="border border-gray-200 px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                #
-              </th>
-              {keys.map((key) => (
-                <th
-                  key={key}
-                  className="border border-gray-200 px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                >
-                  {key.replace(/_/g, ' ')}
+
+      <div className="p-6">
+        <div className="overflow-x-auto">
+          <table className="min-w-full table-auto">
+            <thead>
+              <tr className="bg-gray-50">
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-600 uppercase tracking-wider border-b border-gray-200">
+                  #
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
-            {data.map((row, index) => (
-              <tr key={index} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-                <td className="border border-gray-200 px-4 py-2 text-sm text-gray-900">
-                  {index + 1}
-                </td>
                 {keys.map((key) => (
-                  <td key={key} className="border border-gray-200 px-4 py-2 text-sm text-gray-900">
-                    {typeof row[key] === 'object' && row[key] !== null
-                      ? JSON.stringify(row[key])
-                      : String(row[key] || '')}
-                  </td>
+                  <th
+                    key={key}
+                    className="px-4 py-3 text-left text-xs font-medium text-gray-600 uppercase tracking-wider border-b border-gray-200"
+                  >
+                    {key.replace(/_/g, " ")}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      
-      {data.length > 5 && (
-        <div className="mt-4 text-sm text-gray-500 text-center">
-          Showing {data.length} configuration{data.length > 1 ? 's' : ''}
+            </thead>
+            <tbody className="bg-white">
+              {data.map((row, index) => (
+                <tr
+                  key={index}
+                  className={`hover:bg-gray-50 transition-colors ${index % 2 === 0 ? "bg-white" : "bg-gray-50/30"}`}
+                >
+                  <td className="px-4 py-3 text-sm font-medium text-gray-900 border-b border-gray-100">{index + 1}</td>
+                  {keys.map((key) => (
+                    <td key={key} className="px-4 py-3 text-sm text-gray-700 border-b border-gray-100">
+                      <div className="max-w-xs truncate">
+                        {typeof row[key] === "object" && row[key] !== null
+                          ? JSON.stringify(row[key])
+                          : String(row[key] || "")}
+                      </div>
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      )}
+
+        {data.length > 5 && (
+          <div className="bg-gray-50 px-6 py-3 border-t border-gray-100 text-center">
+            <span className="text-xs text-gray-500">
+              Showing {data.length} configuration{data.length > 1 ? "s" : ""}
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

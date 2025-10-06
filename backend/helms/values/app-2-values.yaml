@@ -1,22 +1,39 @@
+app:
+  name: app-2
+  port: 8080
+  version: latest
 autoscaling:
-  enabled: false
+  enabled: true
   maxReplicas: 10
-  minReplicas: 1
-  targetCPUUtilizationPercentage: 80
-env: null
+  minReplicas: 2
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+ecr:
+  accountId: 088585194665
+  enabled: true
+  region: ap-south-1
+  secretName: ecr-registry-secret
+env:
+- name: VARS
+  value: APP_ENV=production
+healthCheck:
+  enabled: true
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 30
+    periodSeconds: 10
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 5
 image:
   pullPolicy: Always
   repository: 088585194665.dkr.ecr.ap-south-1.amazonaws.com/app-2
   tag: latest
-imagePullSecrets:
-- name: ecr-registry-secret
-ingress:
-  annotations: {}
-  className: ''
-  enabled: false
-  hosts: []
-  tls: []
-replicaCount: 1
 resources:
   limits:
     cpu: 500m

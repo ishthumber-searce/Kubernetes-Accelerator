@@ -1,15 +1,13 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   generateHelmValues,
   generateHelmCharts,
   getHelmApps,
-  deployHelmApp,
   deployAllHelmApps,
   getHelmReleases,
   getHelmAppValues,
   uninstallHelmApp,
   helmHealthCheck,
-  getPushedApps,
   saveHelmConfiguration,
   saveAndDeployHelmConfiguration,
   getKubernetesContext,
@@ -18,6 +16,22 @@ import {
   HelmRelease,
   KubernetesContext,
 } from "../api/client";
+import {
+  HardDrive,
+  RotateCw,
+  Eye,
+  Settings,
+  Trash2,
+  Play,
+  Upload,
+  Search,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  X,
+  Check,
+} from "lucide-react";
 
 interface HelmChartsProps {
   // onSuccess?: (message: string) => void;
@@ -47,7 +61,7 @@ interface HelmFormData {
   env_vars: { [key: string]: string };
 }
 
-const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
+const HelmCharts: React.FC<HelmChartsProps> = ({ configData }) => {
   const [helmApps, setHelmApps] = useState<HelmApp[]>([]);
   const [helmReleases, setHelmReleases] = useState<HelmRelease[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -66,8 +80,28 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
   const [uninstallingApp, setUninstallingApp] = useState<string | null>(null);
   const [deletingApp, setDeletingApp] = useState<string | null>(null);
 
-  const [pushedApps, setPushedApps] = useState<HelmApp[]>([]);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
 
+  // Values viewer modal state
+  const [isValuesModalOpen, setIsValuesModalOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // Debounce search input for smoother UX
+  useEffect(() => {
+    const t = setTimeout(() => setSearchTerm(searchInput.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  // Memoized filtered apps list for performance and to avoid computing in render helpers
+  const filteredApps = useMemo(() => {
+    const q = searchTerm.toLowerCase();
+    return helmApps.filter(
+      (app) => app.name.toLowerCase().includes(q) || app.image_repository.toLowerCase().includes(q)
+    );
+  }, [helmApps, searchTerm]);
+
+  console.log("filteredApps", filteredApps);
   // Alert helper functions
   const showSuccessAlert = (message: string) => {
     setAlert({ type: "success", message });
@@ -88,6 +122,11 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
   const dismissAlert = () => {
     setAlert({ type: null, message: "" });
   };
+
+  const confirmAction = (message: string): boolean => {
+    return window.confirm(message);
+  };
+  /* eslint-disable react-hooks/exhaustive-deps */
   useEffect(() => {
     const initializeComponent = async () => {
       setLoading(true);
@@ -111,6 +150,32 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
 
     initializeComponent();
   }, []);
+  /* eslint-enable react-hooks/exhaustive-deps */
+
+  // Persist expand state and per-app form state locally to preserve UX between navigations
+  useEffect(() => {
+    // Load persisted state on mount
+    try {
+      const persistedExpanded = localStorage.getItem("helm_expanded_cards");
+      const persistedForm = localStorage.getItem("helm_form_data");
+      const persistedResources = localStorage.getItem("helm_selected_resources");
+      if (persistedExpanded) setExpandedCards(new Set(JSON.parse(persistedExpanded)));
+      if (persistedForm) setFormData(JSON.parse(persistedForm));
+      if (persistedResources) setSelectedResources(JSON.parse(persistedResources));
+    } catch (_) {
+      // ignore JSON parse errors
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("helm_expanded_cards", JSON.stringify(Array.from(expandedCards)));
+      localStorage.setItem("helm_form_data", JSON.stringify(formData));
+      localStorage.setItem("helm_selected_resources", JSON.stringify(selectedResources));
+    } catch (_) {
+      // ignore storage errors
+    }
+  }, [expandedCards, formData, selectedResources]);
 
   // Initial load functions (without success alerts)
   const loadHelmAppsInitial = async () => {
@@ -181,6 +246,7 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
       const response = await getHelmAppValues(appName);
       console.log("Helm App Values for", appName, response);
       setHelmValues(response);
+      setIsValuesModalOpen(true);
       showSuccessAlert(`Successfully retrieved values for ${appName}`);
     } catch (error: any) {
       console.error("Error getting Helm app values:", error);
@@ -237,13 +303,13 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
   };
 
   const handleDeleteHelmValues = async (appName: string) => {
-    // if (
-    //   !confirm(
-    //     `Are you sure you want to delete the Helm values and chart files for ${appName}? This action cannot be undone.`
-    //   )
-    // ) {
-    //   return;
-    // }
+    if (
+      !confirmAction(
+        `Are you sure you want to delete the Helm values and chart files for ${appName}? This action cannot be undone.`
+      )
+    ) {
+      return;
+    }
 
     setDeletingApp(appName);
     try {
@@ -300,19 +366,7 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
     }
   };
 
-  const handleDeployApp = async (appName: string) => {
-    setDeployingApp(appName);
-    try {
-      await deployHelmApp(appName);
-      showSuccessAlert(`${appName} deployed successfully`);
-      await loadHelmReleases();
-    } catch (error: any) {
-      const message = error.response?.data?.detail || error.message || `Failed to deploy ${appName}`;
-      showErrorAlert(message);
-    } finally {
-      setDeployingApp(null);
-    }
-  };
+  // Single-app deploy action is handled by Save & Deploy flow
 
   const initializeFormData = (app: HelmApp): HelmFormData => ({
     replicas: 1,
@@ -373,6 +427,40 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
     setExpandedCards(newExpandedCards);
   };
 
+  const handleSelectAllResources = (appName: string) => {
+    const all = ["Deployment", "Service", "ConfigMap", "Secret", "Ingress", "HorizontalPodAutoscaler"];
+    setSelectedResources((prev) => ({ ...prev, [appName]: all }));
+    setFormData((prev) => ({
+      ...prev,
+      [appName]: {
+        ...(prev[appName] || initializeFormData(helmApps.find((a) => a.name === appName)!)),
+        hpa_enabled: true,
+        ingress_enabled: true,
+      },
+    }));
+  };
+
+  const handleDeselectAllResources = (appName: string) => {
+    const keep = ["Deployment", "Service"]; // keep core defaults
+    setSelectedResources((prev) => ({ ...prev, [appName]: keep }));
+    setFormData((prev) => ({
+      ...prev,
+      [appName]: {
+        ...(prev[appName] || initializeFormData(helmApps.find((a) => a.name === appName)!)),
+        hpa_enabled: false,
+        ingress_enabled: false,
+      },
+    }));
+  };
+
+  const handleResetForm = (appName: string) => {
+    const app = helmApps.find((a) => a.name === appName);
+    if (!app) return;
+    const initial = initializeFormData(app);
+    setFormData((prev) => ({ ...prev, [appName]: initial }));
+    setSelectedResources((prev) => ({ ...prev, [appName]: ["Deployment", "Service"] }));
+  };
+
   const handleFormChange = (appName: string, field: keyof HelmFormData, value: any) => {
     setFormData((prev) => ({
       ...prev,
@@ -416,6 +504,7 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
       const config = formData[appName];
       const configToSend = {
         ...config,
+        app_name: appName,
         selected_resources: selectedResources[appName] || [],
       };
       console.log("Saving configuration for", appName, configToSend);
@@ -600,7 +689,11 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
 
   const renderHelmReleases = () => {
     if (loading) {
-      return <div className="text-center py-8">Loading Helm releases...</div>;
+      return (
+        <div className="text-center py-8">
+          <div className="animate-pulse inline-block px-4 py-2 rounded bg-gray-100">Loading Helm releases…</div>
+        </div>
+      );
     }
 
     return (
@@ -611,15 +704,10 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
             onClick={loadHelmReleases}
             className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors duration-200"
           >
-            <svg className="w-4 h-4 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-              />
-            </svg>
-            Refresh
+            <p className="flex items-center">
+              <RotateCw className="w-4 h-4 mr-2" />
+              <span>Refresh</span>
+            </p>
           </button>
         </div>
         {helmReleases.length === 0 ? (
@@ -635,16 +723,34 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
                     <h3 className="font-semibold text-lg">{release.name}</h3>
                     <hr className="my-2" />
                     <p className="text-sm text-gray-600">Namespace: {release.namespace}</p>
-                    <p className="text-sm text-gray-600">Status: {release.status}</p>
+                    <p className="text-sm text-gray-600 flex items-center gap-2">
+                      Status:
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-xs border ${
+                          release.status?.toLowerCase() === "deployed"
+                            ? "bg-green-50 text-green-700 border-green-200"
+                            : release.status?.toLowerCase() === "failed"
+                            ? "bg-red-50 text-red-700 border-red-200"
+                            : "bg-gray-50 text-gray-700 border-gray-200"
+                        }`}
+                      >
+                        {release.status}
+                      </span>
+                    </p>
                     <p className="text-sm text-gray-600">Chart: {release.chart}</p>
                     <p className="text-sm text-gray-600">App Version: {release.app_version}</p>
                   </div>
                   <div>
                     <button
-                      className="px-4 py-2 bg-red-600 text-white rounded text-sm hover:bg-red-700 disabled:bg-gray-400"
-                      onClick={() => handleUninstallHelmApp(release.name)}
+                      className="px-4 py-2 bg-red-600 text-white rounded text-sm hover:bg-red-700 disabled:bg-gray-400 flex items-center gap-2"
+                      onClick={() => {
+                        if (confirmAction(`Are you sure you want to uninstall ${release.name}?`)) {
+                          handleUninstallHelmApp(release.name);
+                        }
+                      }}
                       disabled={uninstallingApp === release.name}
                     >
+                      <Trash2 className="w-4 h-4" />
                       {uninstallingApp === release.name ? "Uninstalling..." : "Uninstall"}
                     </button>
                   </div>
@@ -657,414 +763,481 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
     );
   };
 
-  const renderAppsTab = () => (
-    <div className="space-y-6">
-      {/* Action Buttons */}
-      <div className="flex flex-wrap gap-3">
-        <button
-          onClick={() => handleGenerateValues(false)}
-          disabled={isGenerating}
-          className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400"
-        >
-          {/* {isGenerating ? "Generating..." : "Generate Helm Values"} */}
-          Excel to Helm Values
-          {/* Changed text to "Show only Values" to avoid confusion */}
-        </button>
+  const renderAppsTab = () => {
+    // use precomputed filteredApps from component scope
 
-        <button
-          onClick={() => handleGenerateValues(true)}
-          disabled={isGenerating}
-          className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 disabled:bg-gray-400"
-        >
-          Force Regenerate Values
-        </button>
+    return (
+      <div className="space-y-6">
+        {/* Action Buttons */}
+        <div className="flex flex-wrap gap-3">
+          <button
+            onClick={() => handleGenerateValues(false)}
+            disabled={isGenerating}
+            className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400 flex items-center gap-2 transition-colors"
+            title="Generate Helm values from Excel"
+          >
+            <Upload className="w-4 h-4" />
+            {isGenerating ? "Generating..." : "Excel to Helm Values"}
+          </button>
 
-        <button
-          onClick={() => handleGenerateCharts(false)}
-          disabled={isGenerating}
-          className="px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:bg-gray-400"
-        >
-          {isGenerating ? "Creating..." : "Generate Helm Charts"}
-        </button>
+          <button
+            onClick={() => handleGenerateValues(true)}
+            disabled={isGenerating}
+            className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 disabled:bg-gray-400 flex items-center gap-2 transition-colors"
+            title="Force regenerate Helm values"
+          >
+            <RotateCw className="w-4 h-4" />
+            Force Regenerate Values
+          </button>
 
-        <button
-          onClick={() => handleGenerateCharts(true)}
-          disabled={isGenerating}
-          className="px-4 py-2 bg-pink-600 text-white rounded-md hover:bg-pink-700 disabled:bg-gray-400"
-        >
-          Force Regenerate Charts
-        </button>
+          <button
+            onClick={() => handleGenerateCharts(false)}
+            disabled={isGenerating}
+            className="px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 disabled:bg-gray-400 flex items-center gap-2 transition-colors"
+            title="Generate Helm charts"
+          >
+            <Settings className="w-4 h-4" />
+            {isGenerating ? "Creating..." : "Generate Helm Charts"}
+          </button>
 
-        <button
-          onClick={handleDeployAll}
-          disabled={isDeploying || helmApps.length === 0}
-          className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:bg-gray-400"
-        >
-          {isDeploying ? "Deploying All..." : `Deploy All (${helmApps.length})`}
-        </button>
-      </div>
+          <button
+            onClick={() => handleGenerateCharts(true)}
+            disabled={isGenerating}
+            className="px-4 py-2 bg-pink-600 text-white rounded-md hover:bg-pink-700 disabled:bg-gray-400 flex items-center gap-2 transition-colors"
+            title="Force regenerate Helm charts"
+          >
+            <RotateCw className="w-4 h-4" />
+            Force Regenerate Charts
+          </button>
 
-      {/* Header with Apps count and Refresh button */}
-      <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg font-semibold">Helm Applications {helmApps.length > 0 && `(${helmApps.length})`}</h3>
-        <button
-          onClick={loadHelmApps}
-          className="px-3 py-1 bg-gray-600 text-white rounded text-sm hover:bg-gray-700 transition-colors duration-200 flex items-center gap-1"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-          Refresh
-        </button>
-      </div>
+          <button
+            onClick={handleDeployAll}
+            disabled={isDeploying || helmApps.length === 0}
+            className="px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:bg-gray-400 flex items-center gap-2 transition-colors"
+            title="Deploy all applications"
+          >
+            <Play className="w-4 h-4" />
+            {isDeploying ? "Deploying All..." : `Deploy All (${helmApps.length})`}
+          </button>
+        </div>
 
-      {/* Apps List */}
-      <div className="grid gap-4">
-        {helmApps.length === 0 ? (
-          <div className="text-center py-8 text-gray-500">
-            No Helm applications found. Generate values from your Excel file first.
-          </div>
-        ) : (
-          helmApps.map((app) => (
-            <div
-              key={app.name}
-              className={`p-4 rounded-lg border border-gray-200 ${
-                expandedCards.has(app.name) ? "bg-slate-100" : "bg-white"
-              }`}
+        {/* Header with Search and Apps count */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <h3 className="text-lg font-semibold">Helm Applications {helmApps.length > 0 && `(${helmApps.length})`}</h3>
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Search applications..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="pl-10 pr-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 w-64"
+              />
+            </div>
+            <button
+              onClick={loadHelmApps}
+              className="px-3 py-2 bg-gray-600 text-white rounded-md hover:bg-gray-700 transition-colors flex items-center gap-2"
+              title="Refresh applications"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex-1">
-                  <h3 className="font-semibold text-lg">{app.name}</h3>
-                  <p className="text-sm text-gray-600">Port: {app.port}</p>
-                  <p className="text-xs text-gray-500 truncate max-w-md" title={app.image_repository}>
-                    Image: {app.image_repository}
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => handleHelmAppValue(app.name)}
-                    className="px-3 py-1 bg-green-600 text-white rounded text-sm hover:bg-green-700 disabled:bg-gray-400"
-                  >
-                    {helmValues && helmValues.app_name === app.name ? "Refresh Values" : "View Values"}
-                  </button>
+              <RotateCw className="w-4 h-4" />
+              Refresh
+            </button>
+          </div>
+        </div>
 
-                  <button
-                    onClick={() => handleToggleExpand(app.name)}
-                    className="px-3 py-1 bg-blue-600 text-white rounded text-sm hover:bg-blue-700"
-                  >
-                    {expandedCards.has(app.name) ? "Collapse" : "Configure"}
-                  </button>
+        {/* Apps List */}
+        <div className="grid gap-4">
+          {filteredApps.length === 0 ? (
+            <div className="text-center py-8 text-gray-500 bg-gray-50 rounded-lg border border-gray-200">
+              {helmApps.length === 0
+                ? "No Helm applications found. Generate values from your Excel file first."
+                : "No applications match your search."}
+            </div>
+          ) : (
+            filteredApps.map((app) => (
+              <div
+                key={app.name}
+                className={`p-6 rounded-lg border border-gray-200 shadow-sm transition-all duration-200 ${
+                  expandedCards.has(app.name) ? "bg-blue-50 border-blue-300" : "bg-white hover:shadow-md"
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex-1">
+                    <h3 className="font-semibold text-lg text-gray-900">{app.name}</h3>
+                    <p className="text-sm text-gray-600 mt-1">Port: {app.port}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <p className="text-xs text-gray-500 truncate max-w-md" title={app.image_repository}>
+                        Image: {app.image_repository}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(app.image_repository);
+                            setCopied(true);
+                            setTimeout(() => setCopied(false), 1000);
+                          } catch (_) {}
+                        }}
+                        className="p-1 rounded hover:bg-gray-100 text-gray-600"
+                        title="Copy image repository"
+                      >
+                        {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      </button>
+                    </div>
 
-                  <button
-                    onClick={() => handleDeleteHelmValues(app.name)}
-                    disabled={deletingApp === app.name}
-                    className="px-3 py-1 bg-red-600 text-white rounded text-sm hover:bg-red-700 disabled:bg-gray-400 transition-colors duration-200"
-                    title="Delete Helm values and chart files"
-                  >
-                    {deletingApp === app.name ? "Deleting..." : "Delete"}
-                  </button>
-                </div>
-              </div>
-
-              {helmValues && helmValues.app_name === app.name && (
-                <div className="mt-4 p-4 bg-gray-50 border border-gray-200 rounded">
-                  <div className="flex justify-between items-center mb-2">
-                    <h4 className="font-semibold text-md text-gray-800 mb-2">Current Helm Values</h4>
-                    {/* Close button */}
+                    {/* Quick glance selected resources as badges when collapsed */}
+                    {!expandedCards.has(app.name) && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {(selectedResources[app.name] || ["Deployment", "Service"]).map((res) => (
+                          <span
+                            key={res}
+                            className="px-2 py-0.5 text-[10px] rounded-full bg-gray-100 text-gray-700 border border-gray-200"
+                          >
+                            {res}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
                     <button
-                      onClick={() => setHelmValues(null)}
-                      className="text-gray-400 hover:text-gray-600 focus:outline-none bg-slate-300 p-2 rounded-lg"
-                      title="Close"
+                      onClick={() => handleHelmAppValue(app.name)}
+                      className="px-3 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 transition-colors flex items-center gap-2"
+                      title="View current Helm values"
                     >
-                      <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                      </svg>
+                      <Eye className="w-4 h-4" />
+                      View Values
+                    </button>
+
+                    <button
+                      onClick={() => handleToggleExpand(app.name)}
+                      className="px-3 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors flex items-center gap-2"
+                    >
+                      <Settings className="w-4 h-4" />
+                      {expandedCards.has(app.name) ? (
+                        <>
+                          <ChevronUp className="w-4 h-4" />
+                          Collapse
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="w-4 h-4" />
+                          Configure
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      onClick={() => handleDeleteHelmValues(app.name)}
+                      disabled={deletingApp === app.name}
+                      className="px-3 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 disabled:bg-gray-400 transition-colors flex items-center gap-2"
+                      title="Delete Helm values and chart files"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      {deletingApp === app.name ? "Deleting..." : "Delete"}
                     </button>
                   </div>
-                  <pre className="max-h-72 overflow-auto text-xs text-gray-700">
-                    {JSON.stringify(helmValues.values, null, 2)}
-                  </pre>
                 </div>
-              )}
 
-              {/* Expanded Configuration Form */}
-              {expandedCards.has(app.name) && (
-                <div className="mt-4 pt-4 border-t border-gray-200 space-y-4">
-                  <button
-                    className="px-4 py-2 bg-gray-200 text-gray-800 rounded-md hover:bg-gray-300"
-                    onClick={() => handleSaveConfiguration(app.name)}
-                    disabled={isSaving || deployingApp === app.name}
-                  >
-                    {isSaving ? "Saving..." : "Save Configuration"}
-                  </button>
-                  <div className="bg-green-50 p-4 rounded-md border border-green-200">
-                    <h3 className="font-semibold text-lg">What all Kubernetes resources will be created?</h3>
-                    <p className="text-sm text-gray-600">
-                      This section outlines the Kubernetes resources that will be provisioned for the selected Helm
-                      application.
-                    </p>
-                    {/* Debug info - remove in production
+                {/* Expanded Configuration Form */}
+                {expandedCards.has(app.name) && (
+                  <div className="mt-4 pt-4 border-t border-gray-200 space-y-4">
+                    <button
+                      className="px-4 py-2 bg-gray-200 text-gray-800 rounded-md hover:bg-gray-300"
+                      onClick={() => handleSaveConfiguration(app.name)}
+                      disabled={isSaving || deployingApp === app.name}
+                    >
+                      {isSaving ? "Saving..." : "Save Configuration"}
+                    </button>
+                    <div className="bg-green-50 p-4 rounded-md border border-green-200">
+                      <h3 className="font-semibold text-lg">What all Kubernetes resources will be created?</h3>
+                      <p className="text-sm text-gray-600">
+                        This section outlines the Kubernetes resources that will be provisioned for the selected Helm
+                        application.
+                      </p>
+                      {/* Debug info - remove in production
                     <div className="mt-2 p-2 bg-blue-50 rounded text-xs text-blue-800">
                       <strong>Form State:</strong> HPA Enabled: {String(formData[app.name]?.hpa_enabled)}, Ingress
                       Enabled: {String(formData[app.name]?.ingress_enabled)}
                     </div> */}
 
-                    {/* Checkboxes to select/deselect resources to be created. */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mt-2">
-                      {resourcesCheckboxOptions.map((resource) => (
-                        <div key={resource} className="flex items-center space-x-3">
-                          <input
-                            type="checkbox"
-                            id={`resource-${resource}-${app.name}`}
-                            checked={selectedResources[app.name]?.includes(resource) || false}
-                            onChange={() => handleResourceToggle(app.name, resource)}
-                            className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                          />
-                          <label htmlFor={`resource-${resource}-${app.name}`} className="font-medium text-gray-800">
-                            {resource}
-                          </label>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <h4 className="font-semibold text-md text-gray-800 mb-3">Helm Configuration</h4>
-
-                  {/* Basic Configuration */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Replicas</label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={formData[app.name]?.replicas || 1}
-                        onChange={(e) => handleFormChange(app.name, "replicas", parseInt(e.target.value))}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Image Tag</label>
-                      <input
-                        type="text"
-                        value={formData[app.name]?.image_tag || "latest"}
-                        onChange={(e) => handleFormChange(app.name, "image_tag", e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Service Type</label>
-                      <select
-                        value={formData[app.name]?.service_type || "ClusterIP"}
-                        onChange={(e) => handleFormChange(app.name, "service_type", e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      >
-                        <option value="ClusterIP">ClusterIP</option>
-                        <option value="NodePort">NodePort</option>
-                        <option value="LoadBalancer">LoadBalancer</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Resource Configuration */}
-                  <div className="space-y-3">
-                    <h5 className="font-medium text-gray-800">Resource Limits</h5>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">CPU Request</label>
-                        <input
-                          type="text"
-                          value={formData[app.name]?.resources_cpu_request || "100m"}
-                          onChange={(e) => handleFormChange(app.name, "resources_cpu_request", e.target.value)}
-                          placeholder="e.g., 100m"
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">CPU Limit</label>
-                        <input
-                          type="text"
-                          value={formData[app.name]?.resources_cpu_limit || "500m"}
-                          onChange={(e) => handleFormChange(app.name, "resources_cpu_limit", e.target.value)}
-                          placeholder="e.g., 500m"
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Memory Request</label>
-                        <input
-                          type="text"
-                          value={formData[app.name]?.resources_memory_request || "128Mi"}
-                          onChange={(e) => handleFormChange(app.name, "resources_memory_request", e.target.value)}
-                          placeholder="e.g., 128Mi"
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Memory Limit</label>
-                        <input
-                          type="text"
-                          value={formData[app.name]?.resources_memory_limit || "512Mi"}
-                          onChange={(e) => handleFormChange(app.name, "resources_memory_limit", e.target.value)}
-                          placeholder="e.g., 512Mi"
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Horizontal Auto-scaling Configuration */}
-                  <div className="space-y-3">
-                    {selectedResources[app.name].includes("HorizontalPodAutoscaler") && (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">Min Replicas</label>
-                          <input
-                            type="number"
-                            min="1"
-                            value={formData[app.name]?.hpa_min_replicas || 1}
-                            onChange={(e) => handleFormChange(app.name, "hpa_min_replicas", parseInt(e.target.value))}
-                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">Max Replicas</label>
-                          <input
-                            type="number"
-                            min="1"
-                            value={formData[app.name]?.hpa_max_replicas || 10}
-                            onChange={(e) => handleFormChange(app.name, "hpa_max_replicas", parseInt(e.target.value))}
-                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">Target CPU (%)</label>
-                          <input
-                            type="number"
-                            min="1"
-                            max="100"
-                            value={formData[app.name]?.hpa_target_cpu || 80}
-                            onChange={(e) => handleFormChange(app.name, "hpa_target_cpu", parseInt(e.target.value))}
-                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Ingress Configuration */}
-                  <div className="space-y-3">
-                    {selectedResources[app.name].includes("Ingress") && (
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Ingress Host</label>
-                        <input
-                          type="text"
-                          value={formData[app.name]?.ingress_host || `${app.name}.example.com`}
-                          onChange={(e) => handleFormChange(app.name, "ingress_host", e.target.value)}
-                          placeholder="e.g., myapp.example.com"
-                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Environment Variables */}
-                  {selectedResources[app.name].includes("ConfigMap") && (
-                    <div className="space-y-3">
-                      <h5 className="font-medium text-gray-800">Environment Variables</h5>
-                      <div className="space-y-2">
-                        {Object.entries(formData[app.name]?.env_vars || {}).map(([key, value], index) => (
-                          <div key={index} className="flex gap-2 items-center">
-                            <div className="flex-1 grid grid-cols-2 gap-2">
-                              <input
-                                type="text"
-                                placeholder="Variable name"
-                                value={key}
-                                onChange={(e) => {
-                                  const newEnvVars = { ...formData[app.name]?.env_vars };
-                                  delete newEnvVars[key];
-                                  newEnvVars[e.target.value] = value;
-                                  handleFormChange(app.name, "env_vars", newEnvVars);
-                                }}
-                                className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                              />
-                              <input
-                                type="text"
-                                placeholder="Variable value"
-                                value={value}
-                                onChange={(e) => handleEnvVarChange(app.name, key, e.target.value)}
-                                className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                              />
-                            </div>
-                            <div className="flex-none">
-                              <button
-                                onClick={() => handleDeleteEnvVar(app.name, key)}
-                                className="px-2 py-1 bg-red-500 text-white rounded text-sm hover:bg-red-600 transition-colors duration-200"
-                                title="Delete environment variable"
-                              >
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                  />
-                                </svg>
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                      {/* Checkboxes to select/deselect resources to be created. */}
+                      <div className="flex items-center gap-2 mt-3">
                         <button
-                          onClick={() =>
-                            handleEnvVarChange(
-                              app.name,
-                              `VAR_${Object.keys(formData[app.name]?.env_vars || {}).length + 1}`,
-                              ""
-                            )
-                          }
-                          className="px-3 py-1 bg-gray-500 text-white rounded text-sm hover:bg-gray-600"
+                          type="button"
+                          onClick={() => handleSelectAllResources(app.name)}
+                          className="px-2 py-1 text-xs rounded border border-gray-300 hover:bg-gray-100"
                         >
-                          Add Environment Variable
+                          Select All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeselectAllResources(app.name)}
+                          className="px-2 py-1 text-xs rounded border border-gray-300 hover:bg-gray-100"
+                        >
+                          Deselect Extras
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleResetForm(app.name)}
+                          className="ml-auto px-2 py-1 text-xs rounded border border-gray-300 hover:bg-gray-100"
+                          title="Reset form to defaults"
+                        >
+                          Reset
                         </button>
                       </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mt-2">
+                        {resourcesCheckboxOptions.map((resource) => (
+                          <div key={resource} className="flex items-center space-x-3">
+                            <input
+                              type="checkbox"
+                              id={`resource-${resource}-${app.name}`}
+                              checked={selectedResources[app.name]?.includes(resource) || false}
+                              onChange={() => handleResourceToggle(app.name, resource)}
+                              className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                            />
+                            <label htmlFor={`resource-${resource}-${app.name}`} className="font-medium text-gray-800">
+                              {resource}
+                            </label>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  )}
 
-                  {/* Action Buttons */}
-                  <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
-                    <button
-                      onClick={() => handleToggleExpand(app.name)}
-                      className="px-4 py-2 bg-gray-500 text-white rounded-md hover:bg-gray-600"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={() => handleSaveAndDeployConfiguration(app.name)}
-                      className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
-                      disabled={deployingApp === app.name}
-                    >
-                      {deployingApp === app.name ? "Deploying..." : "Deploy Application"}
-                    </button>
+                    <h4 className="font-semibold text-md text-gray-800 mb-3">Helm Configuration</h4>
+
+                    {/* Basic Configuration */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Replicas</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={formData[app.name]?.replicas || 1}
+                          onChange={(e) => handleFormChange(app.name, "replicas", parseInt(e.target.value))}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Image Tag</label>
+                        <input
+                          type="text"
+                          value={formData[app.name]?.image_tag || "latest"}
+                          onChange={(e) => handleFormChange(app.name, "image_tag", e.target.value)}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Service Type</label>
+                        <select
+                          value={formData[app.name]?.service_type || "ClusterIP"}
+                          onChange={(e) => handleFormChange(app.name, "service_type", e.target.value)}
+                          className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        >
+                          <option value="ClusterIP">ClusterIP</option>
+                          <option value="NodePort">NodePort</option>
+                          <option value="LoadBalancer">LoadBalancer</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Resource Configuration */}
+                    <div className="space-y-3">
+                      <h5 className="font-medium text-gray-800">Resource Limits</h5>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">CPU Request</label>
+                          <input
+                            type="text"
+                            value={formData[app.name]?.resources_cpu_request || "100m"}
+                            onChange={(e) => handleFormChange(app.name, "resources_cpu_request", e.target.value)}
+                            placeholder="e.g., 100m"
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">CPU Limit</label>
+                          <input
+                            type="text"
+                            value={formData[app.name]?.resources_cpu_limit || "500m"}
+                            onChange={(e) => handleFormChange(app.name, "resources_cpu_limit", e.target.value)}
+                            placeholder="e.g., 500m"
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">Memory Request</label>
+                          <input
+                            type="text"
+                            value={formData[app.name]?.resources_memory_request || "128Mi"}
+                            onChange={(e) => handleFormChange(app.name, "resources_memory_request", e.target.value)}
+                            placeholder="e.g., 128Mi"
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">Memory Limit</label>
+                          <input
+                            type="text"
+                            value={formData[app.name]?.resources_memory_limit || "512Mi"}
+                            onChange={(e) => handleFormChange(app.name, "resources_memory_limit", e.target.value)}
+                            placeholder="e.g., 512Mi"
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Horizontal Auto-scaling Configuration */}
+                    <div className="space-y-3">
+                      {selectedResources[app.name]?.includes("HorizontalPodAutoscaler") && (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Min Replicas</label>
+                            <input
+                              type="number"
+                              min="1"
+                              value={formData[app.name]?.hpa_min_replicas || 1}
+                              onChange={(e) => handleFormChange(app.name, "hpa_min_replicas", parseInt(e.target.value))}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Max Replicas</label>
+                            <input
+                              type="number"
+                              min="1"
+                              value={formData[app.name]?.hpa_max_replicas || 10}
+                              onChange={(e) => handleFormChange(app.name, "hpa_max_replicas", parseInt(e.target.value))}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Target CPU (%)</label>
+                            <input
+                              type="number"
+                              min="1"
+                              max="100"
+                              value={formData[app.name]?.hpa_target_cpu || 80}
+                              onChange={(e) => handleFormChange(app.name, "hpa_target_cpu", parseInt(e.target.value))}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Ingress Configuration */}
+                    <div className="space-y-3">
+                      {selectedResources[app.name]?.includes("Ingress") && (
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">Ingress Host</label>
+                          <input
+                            type="text"
+                            value={formData[app.name]?.ingress_host || `${app.name}.example.com`}
+                            onChange={(e) => handleFormChange(app.name, "ingress_host", e.target.value)}
+                            placeholder="e.g., myapp.example.com"
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Environment Variables */}
+                    {selectedResources[app.name]?.includes("ConfigMap") && (
+                      <div className="space-y-3">
+                        <h5 className="font-medium text-gray-800">Environment Variables</h5>
+                        <div className="space-y-2">
+                          {Object.entries(formData[app.name]?.env_vars || {}).map(([key, value], index) => (
+                            <div key={index} className="flex gap-2 items-center">
+                              <div className="flex-1 grid grid-cols-2 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Variable name"
+                                  value={key}
+                                  onChange={(e) => {
+                                    const newEnvVars = { ...formData[app.name]?.env_vars };
+                                    delete newEnvVars[key];
+                                    newEnvVars[e.target.value] = value;
+                                    handleFormChange(app.name, "env_vars", newEnvVars);
+                                  }}
+                                  className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Variable value"
+                                  value={value}
+                                  onChange={(e) => handleEnvVarChange(app.name, key, e.target.value)}
+                                  className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                />
+                              </div>
+                              <div className="flex-none">
+                                <button
+                                  onClick={() => handleDeleteEnvVar(app.name, key)}
+                                  className="px-2 py-1 bg-red-500 text-white rounded text-sm hover:bg-red-600 transition-colors duration-200"
+                                  title="Delete environment variable"
+                                >
+                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      strokeWidth={2}
+                                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                                    />
+                                  </svg>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                          <button
+                            onClick={() =>
+                              handleEnvVarChange(
+                                app.name,
+                                `VAR_${Object.keys(formData[app.name]?.env_vars || {}).length + 1}`,
+                                ""
+                              )
+                            }
+                            className="px-3 py-1 bg-gray-500 text-white rounded text-sm hover:bg-gray-600"
+                          >
+                            Add Environment Variable
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Buttons */}
+                    <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
+                      <button
+                        onClick={() => handleToggleExpand(app.name)}
+                        className="px-4 py-2 bg-gray-500 text-white rounded-md hover:bg-gray-600"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => handleSaveAndDeployConfiguration(app.name)}
+                        className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:bg-gray-400"
+                        disabled={deployingApp === app.name || (selectedResources[app.name]?.length || 0) === 0}
+                      >
+                        {deployingApp === app.name ? "Deploying..." : "Deploy Application"}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
-          ))
-        )}
+                )}
+              </div>
+            ))
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   if (loading) {
     return (
@@ -1110,41 +1283,29 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
           {/* Kubernetes Context Chip */}
           {kubeContext && (
             <div
-              className={`px-3 py-1 rounded-full text-sm flex items-center gap-2 ${
-                kubeContext.connected
+              className={`px-3 py-1 rounded-full text-sm flex items-center gap-2 align-middle ${
+                kubeContext!.connected
                   ? "bg-blue-100 text-blue-800 border border-blue-200"
                   : "bg-red-100 text-red-800 border border-red-200"
               }`}
               title={
-                kubeContext.connected
-                  ? `Cluster: ${kubeContext.cluster}\nNamespace: ${kubeContext.namespace}\nUser: ${kubeContext.user}`
-                  : `Error: ${kubeContext.error || "Not connected"}`
+                kubeContext!.connected
+                  ? `Cluster: ${kubeContext!.cluster || "N/A"}\nNamespace: ${kubeContext!.namespace || "N/A"}\nUser: ${
+                      kubeContext!.user || "N/A"
+                    }`
+                  : `Error: ${kubeContext!.error || "Not connected"}`
               }
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01"
-                />
-              </svg>
+              <HardDrive className="w-3 h-3" />
               <span className="font-medium">
-                {kubeContext.connected ? kubeContext.context || "Connected" : "Disconnected"}
+                {kubeContext!.connected ? kubeContext!.context || "Connected" : "Disconnected"}
               </span>
               <button
                 onClick={loadKubernetesContext}
                 className="ml-1 hover:bg-opacity-20 hover:bg-gray-500 rounded p-0.5"
                 title="Refresh Kubernetes context"
               >
-                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                  />
-                </svg>
+                <RotateCw className="w-3 h-3" />
               </button>
             </div>
           )}
@@ -1166,6 +1327,66 @@ const HelmCharts: React.FC<HelmChartsProps> = ({configData}) => {
       {renderAlert()}
       {renderHelmReleases()}
       {renderAppsTab()}
+
+      {/* Values Viewer Modal */}
+      {isValuesModalOpen && helmValues && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setIsValuesModalOpen(false)} />
+          <div className="relative z-10 w-[95vw] max-w-4xl max-h-[85vh] bg-white rounded-lg shadow-xl border border-gray-200 flex flex-col">
+            <div className="flex items-center justify-between px-4 py-3 border-b">
+              <div>
+                <h3 className="font-semibold text-lg">Helm Values: {helmValues.app_name}</h3>
+                <p className="text-xs text-gray-500">Read-only snapshot of current values</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(JSON.stringify(helmValues.values, null, 2));
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1000);
+                    } catch (_) {}
+                  }}
+                  className="px-2 py-1 text-sm rounded border border-gray-300 hover:bg-gray-100 flex items-center gap-1"
+                  title="Copy JSON"
+                >
+                  {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span className="hidden sm:inline">Copy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blob = new Blob([JSON.stringify(helmValues.values, null, 2)], { type: "application/json" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `${helmValues.app_name}-values.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="px-2 py-1 text-sm rounded border border-gray-300 hover:bg-gray-100 flex items-center gap-1"
+                  title="Download JSON"
+                >
+                  <Download className="w-4 h-4" />
+                  <span className="hidden sm:inline">Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsValuesModalOpen(false)}
+                  className="p-2 rounded hover:bg-gray-100"
+                  aria-label="Close"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="p-4 overflow-auto">
+              <pre className="text-xs text-gray-800">{JSON.stringify(helmValues.values, null, 2)}</pre>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
